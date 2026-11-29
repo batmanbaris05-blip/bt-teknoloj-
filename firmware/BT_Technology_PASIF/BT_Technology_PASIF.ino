@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v55-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v56-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRl"
   "bnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1l"
@@ -2802,6 +2802,13 @@ static const char ICON512_B64[] PROGMEM = "iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAA
 Adafruit_ST7735 display = Adafruit_ST7735(TFT_CS,TFT_DC,TFT_MOSI,TFT_CLK,TFT_RST);
 const int pinCLK=4,pinDT=5,pinSW=6;
 const int buzzerPin=7,sensorPin=1,pilPin=2,frekansCikisPin=3;
+// --- DALGA: KARE (GP3 direkt) / SINUS (GPIO13 class-D + RC) ---
+const int sinusPin=13;                 // sinus cikisi; RC uzerinden ortak cikisa gider
+bool dalgaSinus=false;                 // false=KARE, true=SINUS
+volatile uint32_t sinFaz=0, sinInc=0;  // DDS faz akumulatoru
+uint8_t sinLUT[256];                   // sinus tablosu (duty 0..255)
+hw_timer_t* sinTimer=NULL;             // sinus ornekleme zamanlayicisi
+const uint32_t SIN_FS=40000;           // ornekleme hizi 40 kHz
 // Encoder durum tablosu
 
 int anaMod=-1,menuSecim=1,metalSecim=0,suankiHane=0,animasyonSayac=0;
@@ -2908,14 +2915,26 @@ void IRAM_ATTR encoderISR(){
   if(encISRBirikim>=4){encISRBirikim=0;encTikKuyrugu++;}
   else if(encISRBirikim<=-4){encISRBirikim=0;encTikKuyrugu--;}
 }
+void IRAM_ATTR sinusISR(){ sinFaz += sinInc; ledcWrite(sinusPin, sinLUT[sinFaz>>24]); }
 void frekansUret(long f){
-  static long sonF=-1;if(f==sonF)return;ledcDetach(frekansCikisPin);
+  static long sonF=-2; static bool sonMod=false;
+  if(f==sonF && dalgaSinus==sonMod) return;
+  if(sinTimer) timerStop(sinTimer);                 // sinus zamanlayici dur
+  ledcDetach(frekansCikisPin); ledcDetach(sinusPin);
+  pinMode(frekansCikisPin,INPUT); pinMode(sinusPin,INPUT); // ikisi de Hi-Z -> cakisma yok
   if(f>0){
-    int bits=8; while(bits>1 && (80000000L>>bits) < f) bits--; // yuksek frekanslarda LEDC cozunurlugunu dusur (80MHz/2^bits >= f)
-    ledcAttach(frekansCikisPin,f,bits);
-    ledcWrite(frekansCikisPin,(1<<bits)/2); // %50 duty, cozunurluge gore
+    if(!dalgaSinus){                                 // KARE: GP3 direkt (tam guc, seri direnc yok)
+      int bits=8; while(bits>1 && (80000000L>>bits) < f) bits--;
+      ledcAttach(frekansCikisPin,f,bits);
+      ledcWrite(frekansCikisPin,(1<<bits)/2);
+    } else {                                          // SINUS: GPIO13 class-D + RC
+      ledcAttach(sinusPin,312500,8);                  // yuksek tasiyici (RC suzer)
+      sinInc=(uint32_t)((double)f*4294967296.0/(double)SIN_FS);
+      sinFaz=0;
+      if(sinTimer) timerStart(sinTimer);
+    }
   }
-  sonF=f;}
+  sonF=f; sonMod=dalgaSinus;}
 void halkaCiz(int cx, int cy, int tip, float v){
     // RADAR — sadece tarama cizgisi doner, halkalar sabit kalir
     // (LRL modu artik kendi ekraniCiz() icinde ayri, halka-tabanli
@@ -3356,6 +3375,12 @@ void handleSetFreq(){if(!server.hasArg("hz")){server.send(400,"application/json"
   long hz=constrain((long)server.arg("hz").toInt(),100L,50000L);webHz=hz;webFreqAktif=true;frekansUret(hz);
   char json[50];snprintf(json,sizeof(json),"{\"ok\":true,\"hz\":%ld}",hz);server.send(200,"application/json",json);}
 void handleStop(){webFreqAktif=false;webHz=0;frekansUret(0);server.send(200,"application/json","{\"ok\":true}");}
+void handleDalga(){
+  if(server.hasArg("m")) dalgaSinus=(server.arg("m").toInt()!=0); else dalgaSinus=!dalgaSinus;
+  if(sinTimer) timerStop(sinTimer);                 // NVS yazmadan once dur (guvenli)
+  prefs.putBool("dalgaSin",dalgaSinus);
+  if(webFreqAktif && webHz>0) frekansUret(webHz);   // mevcut frekansi yeni dalga ile tekrar uret
+  server.send(200,"application/json","{\"ok\":true,\"sinus\":"+String(dalgaSinus?1:0)+"}");}
 void handleStatus(){int raw=analogRead(sensorPin);float volt=max(0.0f,((raw*3.3f)/4095.0f)-0.2f);
   char json[200];snprintf(json,sizeof(json),"{\"webBagli\":%s,\"volt\":%.2f,\"adc\":%d}",webBagliMi?"true":"false",volt,raw);server.send(200,"application/json",json);}
 
@@ -3473,6 +3498,13 @@ void setup(){
   prefs.begin("bt", false);                       // NVS ac (okuma+yazma)
   ionicHz = prefs.getInt("ionicHz", 2500);        // kayitli ton; yoksa 2500 (eski klasik)
   ionicHz = constrain(ionicHz, 400, 2800);        // guvenlik siniri
+  dalgaSinus = prefs.getBool("dalgaSin", false);  // kayitli dalga modu (KARE/SINUS)
+  for(int i=0;i<256;i++) sinLUT[i]=(uint8_t)(127.5+126.0*sin(2.0*PI*i/256.0)); // sinus tablosu
+  pinMode(sinusPin,INPUT);                         // sinus pini baslangicta Hi-Z
+  sinTimer=timerBegin(1000000);                    // 1 MHz (1us cozunurluk)
+  timerAttachInterrupt(sinTimer,&sinusISR);
+  timerAlarm(sinTimer,1000000/SIN_FS,true,0);      // 25us -> 40 kHz ornekleme
+  timerStop(sinTimer);                             // sadece SINUS modunda calisir
   pinMode(pinCLK,INPUT_PULLUP);pinMode(pinDT,INPUT_PULLUP);pinMode(pinSW,INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(pinCLK),encoderISR,CHANGE);
   attachInterrupt(digitalPinToInterrupt(pinDT),encoderISR,CHANGE);
@@ -3501,6 +3533,7 @@ void setup(){
   server.on("/icon512.png",HTTP_GET,handleIcon512);
   server.on("/ping",HTTP_GET,handlePing);server.on("/ionic",HTTP_GET,handleIonic);
   server.on("/setfreq",HTTP_GET,handleSetFreq);server.on("/stop",HTTP_GET,handleStop);
+  server.on("/dalga",HTTP_GET,handleDalga);
   server.on("/setthresh",HTTP_GET,handleSetThresh);
   server.on("/calibrate",HTTP_GET,handleCalib);
   server.on("/status",HTTP_GET,handleStatus);
