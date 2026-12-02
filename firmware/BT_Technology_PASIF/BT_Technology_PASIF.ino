@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v56-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v57-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1"
   "c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1lcXVpdj0iQ2FjaGUtQ29udHJvbCIgY29udGVudD0ibm8tY2FjaGUiPgo8dGl0bGU+QlQgVGVjaG5vbG9neTwvdGl0bGU+CjxtZXRhIG5hbWU9ImFwcGxlLW1vYmlsZS13ZWItYXBwLWNhcGFibGUiIGNvbnRlbnQ9"
@@ -1704,7 +1704,9 @@ static const char ICON512_B64[] PROGMEM = "iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAA
 #define TFT_RST 10
 #define TFT_MOSI 11
 #define TFT_CLK 12
-Adafruit_ST7735 display = Adafruit_ST7735(TFT_CS,TFT_DC,TFT_MOSI,TFT_CLK,TFT_RST);
+// DONANIM SPI: eski 5-parametreli hali YAZILIM SPI idi (bit-bang, cok yavas -> cizim gozle goruluyordu).
+// GPIO11/12 zaten S3'un FSPI MOSI/CLK pinleri; SPI.begin() setup'ta initR'den ONCE cagrilir.
+Adafruit_ST7735 display = Adafruit_ST7735(&SPI,TFT_CS,TFT_DC,TFT_RST);
 const int pinCLK=4,pinDT=5,pinSW=6;
 const int buzzerPin=7,sensorPin=1,pilPin=2,frekansCikisPin=3;
 // --- DALGA: KARE (GP3 direkt) / SINUS (GPIO13 class-D + RC) ---
@@ -2392,22 +2394,42 @@ void acilisBT(int ts, uint16_t faceCol){
 }
 // YENI ACILIS: BT SABIT en buyuk + gri golge (3D) beyaz daire icinde;
 // parlaX gecerliyse uzerinden dikey "parlama" bandi gecer (gecersiz=-1 -> bandsiz).
+// Logo EKRAN DISI tuvalde (RAM) cizilir, sonra TEK SEFERDE ekrana basilir:
+// cizim asamalari gorunmez (yirtilma/cizgi yok), parlama daire DISINA tasmaz.
+static GFXcanvas16* acilisTuval=nullptr;
+static uint16_t acilisKaris(uint16_t p, float t){        // pikseli acik mavi parlamaya dogru karistir
+  float r=((p>>11)&0x1F)*255.0f/31.0f, g=((p>>5)&0x3F)*255.0f/63.0f, b=(p&0x1F)*255.0f/31.0f;
+  r+=(180.0f-r)*t; g+=(240.0f-g)*t; b+=(255.0f-b)*t;     // hedef renk ~ (180,240,255)
+  return display.color565((uint8_t)r,(uint8_t)g,(uint8_t)b);
+}
 void acilisSabit(int parlaX){
-  display.fillCircle(80,44,36,ST77XX_WHITE);          // beyaz daire
-  display.setTextSize(5);
-  int cx=80-30, cy=44-20;                              // "BT" (ts=5) ortala
-  display.setTextColor(0x4208);                        // koyu gri golge (3D derinlik)
-  display.setCursor(cx+2,cy+2);display.print("BT");
-  display.setTextColor(0x07E0);                        // YESIL BT (daire beyaz kalir)
-  display.setCursor(cx,cy);display.print("BT");
-  if(parlaX>=46 && parlaX<=114){                       // parlama bandi (daire ici)
-    display.drawFastVLine(parlaX-1,14,62,0x6E7F);
-    display.drawFastVLine(parlaX  ,12,66,0xAFFF);
-    display.drawFastVLine(parlaX+1,14,62,0xDFFF);
+  const int OX=42, OY=6, W=76, H=76, CX=38, CY=38, R=36; // daire merkezi ekranda (80,44)
+  if(!acilisTuval) acilisTuval=new GFXcanvas16(W,H);
+  GFXcanvas16& c=*acilisTuval;
+  c.fillScreen(ST77XX_BLACK);
+  c.fillCircle(CX,CY,R,ST77XX_WHITE);                  // beyaz daire
+  c.setFont(); c.setTextSize(5);
+  int tx=CX-30, ty=CY-20;                              // "BT" (ts=5) ortala
+  c.setTextColor(0x4208); c.setCursor(tx+2,ty+2); c.print("BT");   // koyu gri golge (3D)
+  c.setTextColor(0x07E0); c.setCursor(tx,ty);     c.print("BT");   // YESIL BT
+  if(parlaX>=46 && parlaX<=114){                       // yari saydam parlama bandi, sadece daire ici
+    static const float alfa[5]={0.20f,0.40f,0.55f,0.40f,0.20f};
+    for(int k=0;k<5;k++){
+      int x=parlaX-2+k-OX, dx=x-CX;
+      if(x<0||x>=W||dx<-R||dx>R) continue;
+      int h=(int)sqrtf((float)(R*R-dx*dx));
+      for(int y=CY-h;y<=CY+h;y++) c.drawPixel(x,y,acilisKaris(c.getPixel(x,y),alfa[k]));
+    }
   }
+  display.drawRGBBitmap(OX,OY,c.getBuffer(),W,H);      // tek parca, hizli blok yazma
   display.setTextColor(ST77XX_WHITE,ST77XX_BLACK);display.setTextSize(1);
 }
 void setup(){
+  // EKRAN EN BASTA: guc gelince ekrandaki karisik pikseller en kisa surede silinir
+  SPI.begin(TFT_CLK,-1,TFT_MOSI);
+  display.initR(INITR_BLACKTAB);
+  display.setRotation(1);
+  display.fillScreen(ST77XX_BLACK);
   Serial.begin(115200);
   LittleFS.begin(true); // true = format if mount fails (first boot)
   prefs.begin("bt", false);                       // NVS ac (okuma+yazma)
@@ -2426,13 +2448,36 @@ void setup(){
 
   pinMode(buzzerPin,OUTPUT);digitalWrite(buzzerPin,LOW);pinMode(pilPin,INPUT);
 
-   SPI.begin(TFT_CLK,-1,TFT_MOSI,TFT_CS);
-   display.initR(INITR_BLACKTAB);
-   display.setRotation(1);
+   // ===== ACILIS ANIMASYONU — WiFi'den ONCE oynar (logo aninda gorunur) =====
    display.fillScreen(ST77XX_BLACK);
-  // ── BEYAZ EKRANI ÖNLE ──
-  display.fillScreen(ST77XX_BLACK);
-  
+   // Sabit yazilar bir kez (daire/BT her kademede yeniden cizilir)
+   display.setFont();
+   display.setTextColor(ST77XX_WHITE,ST77XX_BLACK);
+   display.setTextSize(1);display.setCursor(48,90);display.print("TECHNOLOGY");
+   // "OTA TEST" alt yazisi kaldirildi (daha temiz acilis) — surum zaten normal baslikta gorunuyor
+   display.drawRect(28,104,104,8,ST77XX_WHITE);
+   acilisSabit(-1);                            // logo HEMEN gorunsun
+
+   // YENI ACILIS SESI (#4): ARALIKLI yukselen darbeler + iki onay. BT sabit buyuk, uzerinden parlama gecer.
+   int NOTA[6]={1000,1150,1320,1520,1750,2000};
+   for(int i=0;i<6;i++){
+     tone(buzzerPin,NOTA[i],55);                 // 55ms darbe
+     for(int s=0;s<2;s++){                        // her darbede 2 parlama karesi (yumusak)
+       int idx=i*2+s;                             // 0..11
+       int px = 46 + idx*(114-46)/13;             // parlama soldan saga
+       acilisSabit(px);
+       display.fillRect(29,105,(int)(100.0*(idx+1)/16.0),6,0x07FF);
+       delay(70);                                 // darbe araligi ~140ms (ferah, tik-tik degil)
+     }
+   }
+   // iki onay "cin cin"
+   tone(buzzerPin,1760,95);  acilisSabit(100); display.fillRect(29,105,(int)(100.0*13/16.0),6,0x07FF); delay(200);
+   tone(buzzerPin,2093,200); acilisSabit(114); display.fillRect(29,105,100,6,0x07FF);                 delay(250);
+   noTone(buzzerPin);
+   acilisSabit(-1);           // son: BT sabit, parlamasiz
+   display.fillRect(29,105,100,6,0x07FF);
+   pinMode(buzzerPin,OUTPUT); digitalWrite(buzzerPin,LOW);
+   // WiFi + sunucu: son logo ekranda dururken arkada kurulur
   WiFi.mode(WIFI_OFF);delay(100);WiFi.mode(WIFI_AP);delay(100);
   WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0));
   WiFi.softAP(AP_SSID,AP_PASS,6,0,4);delay(200);
@@ -2488,35 +2533,6 @@ void setup(){
   });
   server.onNotFound([](){server.send(404,"text/plain","Bulunamadi");});
   server.begin();Serial.println("[HTTP] Basladi");
-   // ===== ACILIS ANIMASYONU — Neon BT BUYUME (~3.0 sn, millis ile zamanli) =====
-   display.fillScreen(ST77XX_BLACK);
-   // Sabit yazilar bir kez (daire/BT her kademede yeniden cizilir)
-   display.setFont();
-   display.setTextColor(ST77XX_WHITE,ST77XX_BLACK);
-   display.setTextSize(1);display.setCursor(48,90);display.print("TECHNOLOGY");
-   // "OTA TEST" alt yazisi kaldirildi (daha temiz acilis) — surum zaten normal baslikta gorunuyor
-   display.drawRect(28,104,104,8,ST77XX_WHITE);
-   display.fillCircle(80,46,36,ST77XX_WHITE); // beyaz daire
-
-   // YENI ACILIS SESI (#4): ARALIKLI yukselen darbeler + iki onay. BT sabit buyuk, uzerinden parlama gecer.
-   int NOTA[6]={1000,1150,1320,1520,1750,2000};
-   for(int i=0;i<6;i++){
-     tone(buzzerPin,NOTA[i],55);                 // 55ms darbe
-     for(int s=0;s<2;s++){                        // her darbede 2 parlama karesi (yumusak)
-       int idx=i*2+s;                             // 0..11
-       int px = 46 + idx*(114-46)/13;             // parlama soldan saga
-       acilisSabit(px);
-       display.fillRect(29,105,(int)(100.0*(idx+1)/16.0),6,0x07FF);
-       delay(70);                                 // darbe araligi ~140ms (ferah, tik-tik degil)
-     }
-   }
-   // iki onay "cin cin"
-   tone(buzzerPin,1760,95);  acilisSabit(100); display.fillRect(29,105,(int)(100.0*13/16.0),6,0x07FF); delay(200);
-   tone(buzzerPin,2093,200); acilisSabit(114); display.fillRect(29,105,100,6,0x07FF);                 delay(250);
-   noTone(buzzerPin);
-   acilisSabit(-1);           // son: BT sabit, parlamasiz
-   display.fillRect(29,105,100,6,0x07FF);
-   pinMode(buzzerPin,OUTPUT); digitalWrite(buzzerPin,LOW);
    anaMod=0;
    ekraniCiz();}
 
