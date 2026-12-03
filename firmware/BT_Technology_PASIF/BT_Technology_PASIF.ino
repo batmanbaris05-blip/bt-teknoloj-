@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v59-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v60-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1"
   "c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1lcXVpdj0iQ2FjaGUtQ29udHJvbCIgY29udGVudD0ibm8tY2FjaGUiPgo8dGl0bGU+QlQgVGVjaG5vbG9neTwvdGl0bGU+CjxtZXRhIG5hbWU9ImFwcGxlLW1vYmlsZS13ZWItYXBwLWNhcGFibGUiIGNvbnRlbnQ9"
@@ -2507,6 +2507,9 @@ void setup(){
   WiFi.mode(WIFI_OFF);delay(100);WiFi.mode(WIFI_AP);delay(100);
   WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0));
   WiFi.softAP(AP_SSID,AP_PASS,6,0,4);delay(200);
+  // WiFi gonderim gucu ~20 dBm -> 8.5 dBm: her yayindaki akim sicramasi kuculur, 3.3V hatti
+  // daha az dalgalanir -> ekran arka isigindaki hafif titreme azalir. Telefon yakinda, menzil yeterli.
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
   // === ArduinoOTA: bilgisayardan Arduino IDE ile kablosuz yukleme ===
   ArduinoOTA.setHostname("BT-TECHNOLOGY");
   ArduinoOTA.onStart([](){ bipSus(); frekansUret(0); });
