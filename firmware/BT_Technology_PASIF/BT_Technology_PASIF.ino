@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v58-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v59-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1"
   "c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1lcXVpdj0iQ2FjaGUtQ29udHJvbCIgY29udGVudD0ibm8tY2FjaGUiPgo8dGl0bGU+QlQgVGVjaG5vbG9neTwvdGl0bGU+CjxtZXRhIG5hbWU9ImFwcGxlLW1vYmlsZS13ZWItYXBwLWNhcGFibGUiIGNvbnRlbnQ9"
@@ -1822,12 +1822,43 @@ void IRAM_ATTR encoderISR(){
   if(encISRBirikim>=4){encISRBirikim=0;encTikKuyrugu++;}
   else if(encISRBirikim<=-4){encISRBirikim=0;encTikKuyrugu--;}
 }
-void IRAM_ATTR sinusISR(){ sinFaz += sinInc; ledcWrite(sinusPin, sinLUT[sinFaz>>24]); }
+// ===== SINUS: RMT DONANIMI (kesme/CPU yok) =====
+// Bir sinus periyodu N adet PWM darbesi olarak RMT hafizasina yazilir; donanim bunu
+// SONSUZ DONGUDE kendisi tekrarlar. RC (1k + 10nF) darbeleri suzer -> sinus.
+// (Eski yontem: 40 kHz kesme icinden ledcWrite -> core 3.x'te calismiyordu, cikis duz kaliyordu.)
+const uint32_t RMT_TIK_HZ=40000000;      // 25 ns cozunurluk
+const int SIN_N_MIN=16, SIN_N_MAX=90;    // periyot basina darbe sayisi (2 blok = 96 sembol)
+static rmt_data_t sinSembol[SIN_N_MAX];
+static bool sinRmtAcik=false;
+void sinusDur(){ if(sinRmtAcik){ rmtDeinit(sinusPin); sinRmtAcik=false; } }
+bool sinusBaslat(long f){
+  sinusDur();
+  if(!rmtInit(sinusPin,RMT_TX_MODE,RMT_MEM_NUM_BLOCKS_2,RMT_TIK_HZ)){ Serial.println("[SINUS] rmtInit HATA"); return false; }
+  sinRmtAcik=true;
+  double per=(double)RMT_TIK_HZ/(double)f;              // bir periyot kac tik
+  int N=(int)lround(per/133.0);                          // hedef tasiyici ~300 kHz (RC iyi suzer)
+  if(N<SIN_N_MIN) N=SIN_N_MIN; if(N>SIN_N_MAX) N=SIN_N_MAX;
+  int enIyiN=N; double enAzHata=1e18;                    // frekans hatasini en aza indiren N
+  for(int n=max(SIN_N_MIN,N-6); n<=min(SIN_N_MAX,N+6); n++){
+    double sl=per/n; if(sl>32000.0) continue;            // sembol suresi 15 bit
+    double h=fabs(sl-lround(sl))*n; if(h<enAzHata){ enAzHata=h; enIyiN=n; }
+  }
+  N=enIyiN; int slot=(int)lround(per/N); if(slot<4) slot=4; if(slot>32000) slot=32000;
+  for(int i=0;i<N;i++){
+    double d=0.5+0.48*sin(2.0*PI*(i+0.5)/N);            // %2..%98 doluluk
+    int y=(int)lround(d*slot); if(y<1) y=1; if(y>slot-1) y=slot-1;
+    sinSembol[i].level0=1; sinSembol[i].duration0=y;
+    sinSembol[i].level1=0; sinSembol[i].duration1=slot-y;
+  }
+  bool ok=rmtWriteLooping(sinusPin,sinSembol,N);
+  Serial.printf("[SINUS] f=%ld N=%d slot=%d gercek=%.1f Hz %s\n",f,N,slot,(double)RMT_TIK_HZ/((double)N*slot),ok?"OK":"HATA");
+  return ok;
+}
 void frekansUret(long f){
   static long sonF=-2; static bool sonMod=false;
   if(f==sonF && dalgaSinus==sonMod) return;
-  if(sinTimer) timerStop(sinTimer);                 // sinus zamanlayici dur
-  ledcDetach(frekansCikisPin); ledcDetach(sinusPin);
+  sinusDur();                                       // RMT sinusu birak (pinMode'dan ONCE)
+  ledcDetach(frekansCikisPin);
   pinMode(frekansCikisPin,INPUT); pinMode(sinusPin,INPUT); // ikisi de Hi-Z -> cakisma yok
   if(f>0){
     if(!dalgaSinus){                                 // KARE: GP3 direkt (tam guc, seri direnc yok)
@@ -1835,10 +1866,7 @@ void frekansUret(long f){
       ledcAttach(frekansCikisPin,f,bits);
       ledcWrite(frekansCikisPin,(1<<bits)/2);
     } else {                                          // SINUS: GPIO13 class-D + RC
-      ledcAttach(sinusPin,312500,8);                  // yuksek tasiyici (RC suzer)
-      sinInc=(uint32_t)((double)f*4294967296.0/(double)SIN_FS);
-      sinFaz=0;
-      if(sinTimer) timerStart(sinTimer);
+      sinusBaslat(f);                                 // RMT donanim dongusu (CPU yuku yok)
     }
   }
   sonF=f; sonMod=dalgaSinus;}
@@ -2440,10 +2468,6 @@ void setup(){
   dalgaSinus = prefs.getBool("dalgaSin", false);  // kayitli dalga modu (KARE/SINUS)
   for(int i=0;i<256;i++) sinLUT[i]=(uint8_t)(127.5+126.0*sin(2.0*PI*i/256.0)); // sinus tablosu
   pinMode(sinusPin,INPUT);                         // sinus pini baslangicta Hi-Z
-  sinTimer=timerBegin(1000000);                    // 1 MHz (1us cozunurluk)
-  timerAttachInterrupt(sinTimer,&sinusISR);
-  timerAlarm(sinTimer,1000000/SIN_FS,true,0);      // 25us -> 40 kHz ornekleme
-  timerStop(sinTimer);                             // sadece SINUS modunda calisir
   pinMode(pinCLK,INPUT_PULLUP);pinMode(pinDT,INPUT_PULLUP);pinMode(pinSW,INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(pinCLK),encoderISR,CHANGE);
   attachInterrupt(digitalPinToInterrupt(pinDT),encoderISR,CHANGE);
