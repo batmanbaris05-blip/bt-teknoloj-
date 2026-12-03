@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v61-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v62-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1"
   "c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1lcXVpdj0iQ2FjaGUtQ29udHJvbCIgY29udGVudD0ibm8tY2FjaGUiPgo8dGl0bGU+QlQgVGVjaG5vbG9neTwvdGl0bGU+CjxtZXRhIG5hbWU9ImFwcGxlLW1vYmlsZS13ZWItYXBwLWNhcGFibGUiIGNvbnRlbnQ9"
@@ -1764,7 +1764,7 @@ String otaHataSebep(){
 // tone() KULLANILMAZ: aktif buzzer'a frekans gondermek sesi bozar.
 unsigned long bzBitis=0;
 // IONIC hedef tonu: tekerlekle ayarlanir (400..2000 Hz), NVS'e kaydedilir. Baslangic 1120 Hz.
-int ionicHz=1120;
+int ionicHz=2440;   // IONIC sesi SABIT 2440 Hz (kullanici secimi; tekerlekle ayar kaldirildi)
 bool ionicAcik=false;            // 3 kademe bip: su an ton acik mi
 unsigned long ionicFazBitis=0;   // mevcut ac/kapa fazinin bitis zamani
 void ionicHzKaydet(){ prefs.putInt("ionicHz", ionicHz); } // kalici hafizaya yaz
@@ -2079,8 +2079,8 @@ void ekraniCiz(bool radarGoster=true){
     //  sol: nokta + 3 yay (yesil=zayif, sari=guclu, kirmizi=cok guclu)
     //  sag: durum etiketi, buyuk sinyal yuzdesi, altta 3 daire
     // Yaylar/daireler sadece KADEME degisince, yuzde sadece DEGER degisince cizilir.
-    const int WX=9, WY=58;   // yaylar TON kutusuna (y>=95) degmesin diye yukari alindi
-    static const int YAY[3][2]={{10,21},{28,40},{46,58}}; // en dis yay alt ucu y~94
+    const int WX=9, WY=66;
+    static const int YAY[3][2]={{12,25},{33,46},{54,69}};
     static const uint16_t ACIK[3]={0x07E0,0xFFE0,ST77XX_RED};
     static const uint16_t SONUK[3]={0x01A0,0x2940,0x2800};
     const uint16_t GRI=0x8410, CIZGI=0x2104;
@@ -2137,24 +2137,6 @@ void ekraniCiz(bool radarGoster=true){
       strcpy(sonYazi,yazi); sonX=x; sonYuzde=yuzde;
     }
 
-    // TON gostergesi — tekerlekle ayarlanan perde; sadece degisince cizilir (alt sol)
-    if(ionicHz!=sonIonicCiz){
-      display.fillRect(2,95,92,32,ST77XX_BLACK);
-      display.drawRect(2,95,92,32,0x05CA);              // koyu yesil cerceve (y 95..126)
-      display.setTextSize(1);
-      display.setFont();                                 // kucuk font
-      display.setTextColor(GRI,ST77XX_BLACK);
-      display.setCursor(7,98);display.print("TON");
-      display.setFont(&FreeSansBold12pt7b);              // buyuk rakam
-      display.setTextColor(0x07E0);
-      char tb[8]; snprintf(tb,sizeof(tb),"%d",ionicHz);
-      display.setCursor(7,124);display.print(tb);
-      int cx=display.getCursorX();
-      display.setFont();
-      display.setTextColor(0x07FF,ST77XX_BLACK);
-      display.setCursor(cx+2,117);display.print("Hz");
-      sonIonicCiz=ionicHz;
-    }
 
   }else if(anaMod==2||(anaMod==3&&manuelGirisBitti)){
     // FREKANS / SERBEST MODU — isim ve deger sadece DEGISINCE cizilir, radar her karede doner
@@ -2463,8 +2445,7 @@ void setup(){
   Serial.begin(115200);
   LittleFS.begin(true); // true = format if mount fails (first boot)
   prefs.begin("bt", false);                       // NVS ac (okuma+yazma)
-  ionicHz = prefs.getInt("ionicHz", 2500);        // kayitli ton; yoksa 2500 (eski klasik)
-  ionicHz = constrain(ionicHz, 400, 2800);        // guvenlik siniri
+  ionicHz = 2440;                                  // SABIT ton (eski kayitli deger dikkate alinmaz)
   dalgaSinus = prefs.getBool("dalgaSin", false);  // kayitli dalga modu (KARE/SINUS)
   for(int i=0;i<256;i++) sinLUT[i]=(uint8_t)(127.5+126.0*sin(2.0*PI*i/256.0)); // sinus tablosu
   pinMode(sinusPin,INPUT);                         // sinus pini baslangicta Hi-Z
@@ -2599,19 +2580,16 @@ void loop(){
     for(int i=0;i<adim;i++){
       if(sagaMi){
         if(anaMod==0)menuSecim=constrain(menuSecim+1,1,4);
-        else if(anaMod==1)ionicHz=constrain(ionicHz+40,400,2800);   // IONIC: ton incelir (+40 Hz)
         else if(anaMod==2)metalSecim=(metalSecim+1)%11;
         else if(anaMod==3&&!manuelGirisBitti)serbestRakamlar[suankiHane]=(serbestRakamlar[suankiHane]+1+10)%10;
         else if(anaMod==4){esikVoltaj=constrain(esikVoltaj+0.10,0.10,3.00);esikVoltaj=round(esikVoltaj*10)/10.0;}
       }else{
         if(anaMod==0)menuSecim=constrain(menuSecim-1,1,4);
-        else if(anaMod==1)ionicHz=constrain(ionicHz-40,400,2800);   // IONIC: ton kalinlasir (-40 Hz)
         else if(anaMod==2)metalSecim=(metalSecim+10)%11;
         else if(anaMod==3&&!manuelGirisBitti)serbestRakamlar[suankiHane]=(serbestRakamlar[suankiHane]+9)%10;
         else if(anaMod==4){esikVoltaj=constrain(esikVoltaj-0.10,0.10,3.00);esikVoltaj=round(esikVoltaj*10)/10.0;}
       }
     }
-    if(anaMod==1){ ionicHzKaydet(); tone(buzzerPin,ionicHz,120); } // IONIC: kalici kaydet + yeni perdede kisa bip (duyarak ayarla)
     ekraniCiz(false);
   }
 
