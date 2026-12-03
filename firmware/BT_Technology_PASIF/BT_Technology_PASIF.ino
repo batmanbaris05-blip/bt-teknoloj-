@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v60-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v61-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1"
   "c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1lcXVpdj0iQ2FjaGUtQ29udHJvbCIgY29udGVudD0ibm8tY2FjaGUiPgo8dGl0bGU+QlQgVGVjaG5vbG9neTwvdGl0bGU+CjxtZXRhIG5hbWU9ImFwcGxlLW1vYmlsZS13ZWItYXBwLWNhcGFibGUiIGNvbnRlbnQ9"
@@ -2079,8 +2079,8 @@ void ekraniCiz(bool radarGoster=true){
     //  sol: nokta + 3 yay (yesil=zayif, sari=guclu, kirmizi=cok guclu)
     //  sag: durum etiketi, buyuk sinyal yuzdesi, altta 3 daire
     // Yaylar/daireler sadece KADEME degisince, yuzde sadece DEGER degisince cizilir.
-    const int WX=9, WY=66;
-    static const int YAY[3][2]={{12,25},{33,46},{54,69}};
+    const int WX=9, WY=58;   // yaylar TON kutusuna (y>=95) degmesin diye yukari alindi
+    static const int YAY[3][2]={{10,21},{28,40},{46,58}}; // en dis yay alt ucu y~94
     static const uint16_t ACIK[3]={0x07E0,0xFFE0,ST77XX_RED};
     static const uint16_t SONUK[3]={0x01A0,0x2940,0x2800};
     const uint16_t GRI=0x8410, CIZGI=0x2104;
@@ -2139,20 +2139,20 @@ void ekraniCiz(bool radarGoster=true){
 
     // TON gostergesi — tekerlekle ayarlanan perde; sadece degisince cizilir (alt sol)
     if(ionicHz!=sonIonicCiz){
-      display.fillRect(2,97,92,28,ST77XX_BLACK);
-      display.drawRect(2,97,92,28,0x05CA);              // koyu yesil cerceve
+      display.fillRect(2,95,92,32,ST77XX_BLACK);
+      display.drawRect(2,95,92,32,0x05CA);              // koyu yesil cerceve (y 95..126)
       display.setTextSize(1);
       display.setFont();                                 // kucuk font
       display.setTextColor(GRI,ST77XX_BLACK);
-      display.setCursor(7,101);display.print("TON");
+      display.setCursor(7,98);display.print("TON");
       display.setFont(&FreeSansBold12pt7b);              // buyuk rakam
       display.setTextColor(0x07E0);
       char tb[8]; snprintf(tb,sizeof(tb),"%d",ionicHz);
-      display.setCursor(7,120);display.print(tb);
+      display.setCursor(7,124);display.print(tb);
       int cx=display.getCursorX();
       display.setFont();
       display.setTextColor(0x07FF,ST77XX_BLACK);
-      display.setCursor(cx+2,114);display.print("Hz");
+      display.setCursor(cx+2,117);display.print("Hz");
       sonIonicCiz=ionicHz;
     }
 
