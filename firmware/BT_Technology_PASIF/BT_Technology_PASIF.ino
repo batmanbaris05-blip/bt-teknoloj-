@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v62-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v63-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1"
   "c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1lcXVpdj0iQ2FjaGUtQ29udHJvbCIgY29udGVudD0ibm8tY2FjaGUiPgo8dGl0bGU+QlQgVGVjaG5vbG9neTwvdGl0bGU+CjxtZXRhIG5hbWU9ImFwcGxlLW1vYmlsZS13ZWItYXBwLWNhcGFibGUiIGNvbnRlbnQ9"
@@ -2128,6 +2128,14 @@ void ekraniCiz(bool radarGoster=true){
     static char sonYazi[5]="";
     static int sonX=0;
     int yuzde; if(gv<3.0f) yuzde=constrain((int)(gv/3.0f*85.0f+0.5f),0,85); else yuzde=constrain((int)(85.0f+(gv-3.0f)/0.1f*15.0f+0.5f),85,100); // 3. led yanmadan %100 verme
+    // %85 -> %100 GECIKMESI: sinyal ust bolgeye (>=3.0V) girince %100 hemen gelmez,
+    // ~400 ms icinde kademeli cikar -> fiziksel 3. lamba yetisir. Alt bolge (%0-85) aynen kalir.
+    { static unsigned long ustBolgeT=0; const unsigned long UST_GECIKME=400;
+      if(gv>=3.0f){ if(ustBolgeT==0) ustBolgeT=millis();
+        unsigned long g=millis()-ustBolgeT;
+        int izin=85+(int)(15UL*min(g,UST_GECIKME)/UST_GECIKME);   // 85 ... 100
+        if(yuzde>izin) yuzde=izin; }
+      else ustBolgeT=0; }
     if(yuzde!=sonYuzde){
       uint16_t renk = seviye==0 ? ST77XX_WHITE : seviye==1 ? 0x07E0 : seviye==2 ? 0xFFE0 : ST77XX_RED;
       char yazi[5]; snprintf(yazi,sizeof(yazi),"%d",yuzde);
