@@ -16,7 +16,7 @@ Preferences prefs;  // kalici ayarlar (ionicHz)
 // ===== AYAR: menu / buton "tik" sesi suresi (milisaniye) =====
 // 12V aktif buzzer ~10 ms altindaki farklari duyurmaz; 12-25 arasi deneyebilirsin.
 #define TIK_MS 12
-#define SURUM "v57-P"  // ekranda gorunen surum (OTA testinde degisir)
+#define SURUM "v58-P"  // ekranda gorunen surum (OTA testinde degisir)
 static const char INDEX_B64[] PROGMEM =
   "PCFET0NUWVBFIGh0bWw+CjxodG1sIGxhbmc9InRyIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9IlVURi04Ij4KPG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEuMCxtYXhpbXVtLXNjYWxlPTEuMCx1"
   "c2VyLXNjYWxhYmxlPW5vIj4KPG1ldGEgaHR0cC1lcXVpdj0iQ2FjaGUtQ29udHJvbCIgY29udGVudD0ibm8tY2FjaGUiPgo8dGl0bGU+QlQgVGVjaG5vbG9neTwvdGl0bGU+CjxtZXRhIG5hbWU9ImFwcGxlLW1vYmlsZS13ZWItYXBwLWNhcGFibGUiIGNvbnRlbnQ9"
@@ -2156,10 +2156,12 @@ void ekraniCiz(bool radarGoster=true){
     static int sonDalgaCiz=-1;
     if(ekranYeni) sonDalgaCiz=-1;
     if((int)dalgaSinus!=sonDalgaCiz){
-      display.fillRect(5,96,86,12,ST77XX_BLACK);
+      display.fillRect(5,96,74,24,ST77XX_BLACK);         // radar halkasina (x>=82) dokunmaz
       display.setFont(); display.setTextSize(1);
       display.setTextColor(dalgaSinus?0x07FF:0xFFE0);   // SINUS: camgobegi, KARE: sari
       display.setCursor(5,98); display.print(dalgaSinus?"DALGA: SINUS":"DALGA: KARE");
+      display.setTextColor(0x8410);                      // gri ipucu
+      display.setCursor(5,110); display.print("(uzun bas)");
       sonDalgaCiz=(int)dalgaSinus;
     }
 
@@ -2593,13 +2595,35 @@ void loop(){
   // Buton 35 ms boyunca STABIL (kesintisiz) LOW kalmadan "basildi" sayilmaz;
   // boylece milisaniyelik gurultu LOW'lari modu degistiremez.
   static bool sonButonHam=HIGH, butonKararli=HIGH;
-  static unsigned long butonDegisZamani=0;
+  static unsigned long butonDegisZamani=0, butonBasT=0;
+  static bool frekBasBekliyor=false, uzunIslendi=false;
   bool butonHam=digitalRead(pinSW);
   if(butonHam!=sonButonHam){ sonButonHam=butonHam; butonDegisZamani=millis(); } // ham degisim -> sayaci sifirla
-  bool basildi=false;
+  bool basildi=false, birakildi=false;
   if(millis()-butonDegisZamani>35 && butonHam!=butonKararli){   // 35ms stabil kaldiysa gecerli gec
     butonKararli=butonHam;
-    if(butonKararli==LOW && millis()-sonButonZamani>200) basildi=true; // sadece stabil LOW'a GECIS aninda bir kez
+    if(butonKararli==LOW){ if(millis()-sonButonZamani>200) basildi=true; } // stabil LOW'a GECIS aninda bir kez
+    else birakildi=true;                                                    // stabil HIGH'a gecis = birakma
+  }
+  // FREKANS / SERBEST-sonuc ekraninda: KISA bas (birakinca) = menuye don,
+  // UZUN bas (>=600ms, basili tutarken) = KARE <-> SINUS degistir.
+  bool frekEkrani=(anaMod==2)||(anaMod==3&&manuelGirisBitti);
+  if(basildi && frekEkrani){ sonButonZamani=millis(); butonBasT=millis(); frekBasBekliyor=true; uzunIslendi=false; basildi=false; }
+  if(frekBasBekliyor && butonKararli==LOW && !uzunIslendi && millis()-butonBasT>=600){
+    uzunIslendi=true;
+    dalgaSinus=!dalgaSinus;
+    if(sinTimer) timerStop(sinTimer);                  // NVS yazmadan once sinus kesmesini durdur (guvenli)
+    prefs.putBool("dalgaSin",dalgaSinus);              // kalici
+    frekansUret((anaMod==2)?frekanslar[metalSecim]:serbestHz()); // yeni dalga ile hemen yeniden uret
+    tone(buzzerPin, dalgaSinus?1250:2100, 90);         // onay: SINUS kalin, KARE ince
+    ekraniCiz(false);                                  // DALGA gostergesi guncellenir
+  }
+  if(birakildi && frekBasBekliyor){
+    frekBasBekliyor=false;
+    if(!uzunIslendi){                                  // kisa basildi -> eskisi gibi menuye don
+      frekansUret(0);bipSus();ionicSurekli=false;anaMod=0;suankiHane=0;manuelGirisBitti=false;
+      tik();ekraniCiz(false);
+    }
   }
   if(basildi){sonButonZamani=millis();
     if(anaMod==3&&!manuelGirisBitti){
