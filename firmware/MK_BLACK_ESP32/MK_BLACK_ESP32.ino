@@ -1,30 +1,41 @@
 /* =====================================================================
-   M&K BLACK technology  -  ESP32 surumu  (FGM-3 manyetometre)
-   ESP8266 "bt_full_app" uygulamasinin ESP32'ye uyarlanmis hali.
+   M&K BLACK technology  -  ESP32-S3 surumu (BT cihaz karti)  FGM-3 manyetometre
+   ESP8266 "bt_full_app" uygulamasinin bizim ESP32-S3 kartimiza uyarlanmis hali.
    Telefon arayuzu: SURUM-26 + Canli Tarama'da RESET yaninda GERI tusu,
    alttaki SURUM/P/tumsek/kararli satiri kaldirildi.
+   Cihaz ekrani (ST7735 160x128): periyot, frekans, referanstan fark, cubuk.
 
-   KART : ESP32 DevKit (klasik ESP32, 30/38 pin). ESP32-S3'te de derlenir.
+   KART : ESP32-S3 (BT Technology karti) -> Arduino: "ESP32S3 Dev Module"
    WiFi : "M&K BLACK"  sifre 12345678  ->  http://192.168.4.1
-   OTA  : http://192.168.4.1/update  (Arduino: Sketch > Export Compiled Binary -> .bin)
+   OTA  : http://192.168.4.1/update
 
-   BAGLANTI
-     FGM-3 kare dalga cikisi -> 1k/2k bolucu (3.3V'a dusur) -> GPIO14
-     Kalibrasyon butonu      -> GPIO13 ile GND arasi
-     FGM-3 GND               -> ESP32 GND
-   (ESP8266'daki D5=GPIO14 ayni kaldi; buton D6/GPIO12 yerine GPIO13,
-    cunku ESP32'de GPIO12 acilis pinidir, basili kalirsa kart acilmaz.)
+   PINLER (BT Technology kartiyla ayni)
+     Ekran ST7735 : CS=8  DC=9  RST=10  MOSI(SDA)=11  SCK=12
+     Encoder      : CLK=4  DT=5  SW=6   -> SW (tekerlek butonu) = kalibrasyon / referans
+     Buzzer       : 7 (pasif)
+     FGM-3        : kare dalga cikisi -> 1k/2k bolucu (3.3V) -> GPIO1 (sensor girisi)
    ===================================================================== */
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <HTTPUpdateServer.h>
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
+#include <Fonts/FreeSansBold12pt7b.h>
 #include "soc/gpio_reg.h"
 
 const char* AP_SSID = "M&K BLACK";
 const char* AP_PASS = "12345678";
-#define FGM_PIN 14   // FGM-3 kare dalga girisi (3.3V seviyesinde!)
-#define BTN_PIN 13   // fiziksel kalibrasyon butonu (diger uc GND)
+#define FGM_PIN   1    // FGM-3 kare dalga girisi (3.3V seviyesinde!)
+#define BTN_PIN   6    // encoder butonu = kalibrasyon (referans al)
+#define BUZZER    7
+#define TFT_CS    8
+#define TFT_DC    9
+#define TFT_RST  10
+#define TFT_MOSI 11
+#define TFT_CLK  12
+Adafruit_ST7735 display = Adafruit_ST7735(&SPI, TFT_CS, TFT_DC, TFT_RST);
 
 const uint8_t index_html_gz[] PROGMEM = {
   0x1f,0x8b,0x08,0x00,0x00,0x00,0x00,0x00,0x02,0xff,0xbc,0xbd,0xc9,0x96,0xa3,0x48,
@@ -4118,6 +4129,41 @@ void olcumGorevi(void*) {
   }
 }
 
+// ---------------- CIHAZ EKRANI ----------------
+float g_ref = 0;             // butonla alinan referans periyot (us)
+void ekranCerceve() {
+  display.fillScreen(ST77XX_BLACK);
+  display.setFont(); display.setTextSize(1);
+  display.setTextColor(0x5DDF); display.setCursor(4, 4); display.print("M&K BLACK");
+  display.setTextColor(0x8410); display.setCursor(100, 4); display.print("FGM-3");
+  display.drawFastHLine(0, 15, 160, 0x2104);
+  display.setTextColor(0x8410); display.setCursor(4, 116); display.print("WiFi: M&K BLACK  192.168.4.1");
+}
+void ekranGuncelle() {
+  float p = g_periodUs;
+  display.setFont(); display.setTextSize(1);
+  display.fillRect(0, 18, 160, 96, ST77XX_BLACK);
+  if (p < 0.001f) {
+    display.setTextColor(0xF800); display.setCursor(30, 56); display.setTextSize(2); display.print("SINYAL YOK");
+    return;
+  }
+  // fark (referans alinmissa)
+  float d = (g_ref > 0) ? (p - g_ref) * 1000.0f : 0;   // ns
+  display.setFont(&FreeSansBold12pt7b); display.setTextColor(ST77XX_WHITE);
+  char b[16]; snprintf(b, sizeof(b), "%+.0f", d);
+  int16_t x1, y1; uint16_t w, h; display.getTextBounds(b, 0, 0, &x1, &y1, &w, &h);
+  display.setCursor((160 - w) / 2, 50); display.print(b);
+  display.setFont(); display.setTextColor(0x8410); display.setCursor(64, 56); display.print(g_ref > 0 ? "ns fark" : "REF YOK");
+  // cubuk: -500..+500 ns
+  int v = constrain((int)(d / 500.0f * 70.0f), -70, 70);
+  display.drawRect(9, 70, 142, 10, 0x4208); display.drawFastVLine(80, 68, 14, 0x8410);
+  if (v > 0) display.fillRect(81, 72, v, 6, 0xFD20); else if (v < 0) display.fillRect(80 + v, 72, -v, 6, 0x5DDF);
+  // periyot ve frekans
+  display.setTextColor(0xC618);
+  display.setCursor(4, 88);  display.print("Periyot: "); display.print(p, 3); display.print(" us");
+  display.setCursor(4, 100); display.print("Frekans: "); display.print(1000000.0f / p, 0); display.print(" Hz");
+}
+
 void handleRoot() {
   server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", "no-cache");
@@ -4138,6 +4184,11 @@ void setup() {
   Serial.begin(115200);
   pinMode(FGM_PIN, INPUT);
   pinMode(BTN_PIN, INPUT_PULLUP);
+  SPI.begin(TFT_CLK, -1, TFT_MOSI);
+  display.initR(INITR_BLACKTAB);
+  display.setRotation(1);
+  ekranCerceve();
+  tone(BUZZER, 1800, 80);
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASS);
   WiFi.setSleep(false);
@@ -4170,8 +4221,14 @@ void loop() {
   static uint8_t lastBtn = 1;
   static unsigned long lastBtnMs = 0;
   uint8_t b = digitalRead(BTN_PIN);
-  if (b == 0 && lastBtn == 1 && millis() - lastBtnMs > 300) { g_btnCal = true; lastBtnMs = millis(); }
+  if (b == 0 && lastBtn == 1 && millis() - lastBtnMs > 300) {
+    g_btnCal = true; lastBtnMs = millis();
+    g_ref = g_periodUs;                 // cihaz ekraninda da referans al
+    tone(BUZZER, 2400, 60);
+  }
   lastBtn = b;
+  static unsigned long lastEkran = 0;
+  if (millis() - lastEkran > 200) { lastEkran = millis(); ekranGuncelle(); }
   if (millis() - lastPrint > 500) {
     lastPrint = millis();
     float p = g_periodUs;
