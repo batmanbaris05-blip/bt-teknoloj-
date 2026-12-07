@@ -2264,18 +2264,194 @@ void acilisEkrani() {
   }
 }
 
-// ---------------- SIFRE EKRANI ----------------
-bool butonBasildi() {                                 // kisa basma (birakinca)
-  static bool bas = false; static unsigned long t = 0;
+// =====================================================================
+//                       CIHAZ ARAYUZU (MENU)
+//   Menu: POINTER / 3D TARAMA / SIFRE DEGISTIR / KAZANC
+//   Encoder cevir = sec, kisa bas = gir.  Her ekranda UZUN BAS = MENUYE DON.
+// =====================================================================
+enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC };
+Mod g_mod = M_MENU;
+int g_menuSec = 0;
+const char* MENU_YAZI[4] = {"POINTER", "3D TARAMA", "SIFRE DEGISTIR", "KAZANC"};
+char g_pin[5] = "1212";
+bool g_wifiAktif = false;
+bool g_ekranAcik = true;
+unsigned long g_uyandirMs = 0;     // telefon bagliyken tusa basinca ekran 8 sn acilir
+#define CV_Y 28
+#define CV_H 130
+GFXcanvas16* cv = nullptr;         // titreme olmasin: once bellege ciz, sonra tek seferde gonder
+
+// ---- giris: cevirme / kisa basma / uzun basma ----
+struct Girdi { int rot; bool kisa; bool uzun; };
+Girdi girdiOku() {
+  static bool basili = false, uzunYapildi = false;
+  static unsigned long basMs = 0;
+  Girdi g = {0, false, false};
   bool b = !(digitalRead(BTN_PIN) && digitalRead(BOOT_PIN));
-  if (b && !bas) { bas = true; t = millis(); }
-  if (!b && bas) { bas = false; if (millis() - t > 40) return true; }
-  return false;
+  if (b && !basili) { basili = true; uzunYapildi = false; basMs = millis(); }
+  if (b && basili && !uzunYapildi && millis() - basMs > 1200) { uzunYapildi = true; g.uzun = true; }
+  if (!b && basili) { basili = false; if (!uzunYapildi && millis() - basMs > 40) g.kisa = true; }
+  g.rot = encAdim();
+  if (g.rot || g.kisa || g.uzun) g_uyandirMs = millis();
+  return g;
 }
-void sifreCiz(int dig[4], int hane, const char* mesaj, uint16_t renk) {
+void arkaPlanIsleri() { if (g_wifiAktif) { dns.processNextRequest(); server.handleClient(); } }
+
+// ---- ortak cizimler ----
+void baslikCiz(const char* baslik, const char* ipucu) {
+  display.fillScreen(ST77XX_BLACK);
+  logoCiz(14, 13, 11);
+  display.setFont(); display.setTextSize(2);
+  display.setTextColor(ST77XX_WHITE); display.setCursor(30, 6); display.print(baslik);
+  display.setTextSize(1); display.setTextColor(0x8410);
+  display.setCursor(250, 4);  display.print(g_iki ? "GRADYO" : "TEK SNS");
+  display.setCursor(250, 15); display.print("x"); display.print(KAZANC[g_kaz], KAZANC[g_kaz] == (int)KAZANC[g_kaz] ? 0 : 1);
+  display.drawFastHLine(0, 26, EW, 0x2104);
+  display.setTextColor(rgb(110, 110, 120));
+  display.setCursor((EW - strlen(ipucu) * 6) / 2, 160); display.print(ipucu);
+}
+void cvGonder() { display.drawRGBBitmap(0, CV_Y, cv->getBuffer(), EW, CV_H); }
+float farkMv() { return g_dmv - (g_refVar ? (float)g_ref : 0); }
+int sinyalYuzde() { return constrain((int)lroundf(farkMv() * KAZANC[g_kaz] / BAR_MV * 100.0f), -99, 99); }
+void derinlikYaz(GFXcanvas16& g, int x, int y) {
+  float dz = g_derin;
+  g.setTextColor(0x07FF);
+  if (!g_iki) { g.setTextColor(0x8410); g.print("Derinlik: TEK modda yok"); }
+  else if (!g_refVar) { g.setTextColor(0x8410); g.print("Derinlik: once REFERANS"); }
+  else if (dz >= 0) { g.print("Derinlik ~"); if (dz < 100) { g.print((int)(dz + 0.5f)); g.print(" cm"); } else { g.print(dz / 100.0f, 1); g.print(" m"); } }
+  else if (dz == -2) g.print("Derinlik: cok yakin");
+  else { g.setTextColor(0x8410); g.print("Derinlik: -"); }
+}
+
+// ---------------- MENU ----------------
+void menuCiz() {
+  baslikCiz("MENU", "Cevir: sec   Bas: gir");
+  for (int i = 0; i < 4; i++) {
+    int y = 34 + i * 30;
+    bool s = (i == g_menuSec);
+    if (s) { display.fillRoundRect(20, y, 280, 26, 8, rgb(200, 25, 30)); display.drawRoundRect(20, y, 280, 26, 8, rgb(255, 120, 120)); }
+    else display.drawRoundRect(20, y, 280, 26, 8, rgb(60, 60, 70));
+    display.setTextSize(2); display.setTextColor(s ? ST77XX_WHITE : rgb(170, 170, 180));
+    display.setCursor(36, y + 6); display.print(MENU_YAZI[i]);
+    display.setCursor(276, y + 6); display.print(">");
+  }
+}
+
+// ---------------- POINTER (ibre) ----------------
+void pointerCiz() {
+  GFXcanvas16& g = *cv;
+  g.fillScreen(ST77XX_BLACK); g.setFont(); g.setTextWrap(false);
+  if (!adsOk) { g.setTextColor(0xF800); g.setTextSize(3); g.setCursor(43, 50); g.print("ADS1115 YOK"); cvGonder(); return; }
+  if (g_refDurum == 1) {
+    g.setTextColor(0xFD20); g.setTextSize(3); g.setCursor(25, 35); g.print("REFERANS...");
+    g.setTextSize(2); g.setTextColor(0xC618); g.setCursor(100, 75); g.print("sabit tut"); cvGonder(); return;
+  }
+  int pct = sinyalYuzde();
+  // yay: 40 dilim, 200..340 derece; ortadan saga kirmizi (+), sola mavi (-)
+  const int N = 40, cx = 160, cy = 122, ro = 112, ri = 92;
+  int dolu = (int)lroundf(fabsf((float)pct) / 100.0f * (N / 2));
+  for (int i = 0; i < N; i++) {
+    float a0 = (200.0f + i * 140.0f / N + 0.6f) * DEG_TO_RAD, a1 = (200.0f + (i + 1) * 140.0f / N - 0.6f) * DEG_TO_RAD;
+    int k = i - N / 2;                                  // -20..19
+    bool yan = (pct > 0 && k >= 0 && k < dolu) || (pct < 0 && k < 0 && -k <= dolu);
+    float t = fabsf(k + 0.5f) / (N / 2);
+    uint16_t c;
+    if (k >= 0) c = yan ? rgb(255, (uint8_t)(170 - 150 * t), 30) : rgb(45, 20, 15);
+    else        c = yan ? rgb(30, (uint8_t)(150 - 100 * t), 255) : rgb(15, 25, 45);
+    int x0 = cx + ro * cosf(a0), y0 = cy + ro * sinf(a0), x1 = cx + ro * cosf(a1), y1 = cy + ro * sinf(a1);
+    int x2 = cx + ri * cosf(a1), y2 = cy + ri * sinf(a1), x3 = cx + ri * cosf(a0), y3 = cy + ri * sinf(a0);
+    g.fillTriangle(x0, y0, x1, y1, x2, y2, c); g.fillTriangle(x0, y0, x2, y2, x3, y3, c);
+  }
+  g.drawFastVLine(cx, cy - ro - 4, 26, ST77XX_WHITE);
+  // ortada buyuk sayi
+  g.setFont(&FreeSansBold24pt7b); g.setTextColor(ST77XX_WHITE);
+  char b[8]; snprintf(b, sizeof(b), "%+d", pct);
+  int16_t bx, by; uint16_t bw, bh; g.getTextBounds(b, 0, 0, &bx, &by, &bw, &bh);
+  g.setCursor(cx - bw / 2 - bx, 84); g.print(b);
+  g.setFont(); g.setTextSize(1);
+  g.setCursor(118, 96); derinlikYaz(g, 118, 96);
+  g.setTextColor(0x8410); g.setCursor(8, 118);
+  g.print(farkMv(), 1); g.print(" mV");
+  if (g_refDurum == 3) { g.setTextColor(0xFD20); g.setCursor(214, 118); g.print("ref oynadi!"); }
+  cvGonder();
+}
+
+// ---------------- 3D TARAMA (izgara) ----------------
+#define TS 10        // sutun
+#define TR 8         // satir
+float tVal[TR][TS]; int tSay = 0; bool tBitti = false;
+void taramaSifirla() { tSay = 0; tBitti = false; }
+uint16_t isiRenk(float t) {                // t: -1..+1  mavi-cyan-yesil-sari-kirmizi
+  t = constrain((t + 1) / 2, 0.0f, 1.0f);
+  float r = constrain(1.5f - fabsf(4 * t - 3), 0.0f, 1.0f), gg = constrain(1.5f - fabsf(4 * t - 2), 0.0f, 1.0f), bl = constrain(1.5f - fabsf(4 * t - 1), 0.0f, 1.0f);
+  return rgb(r * 255, gg * 255, bl * 255);
+}
+float taramaMax() { float m = 0.001f; for (int i = 0; i < tSay; i++) { float v = fabsf(tVal[i / TS][i % TS]); if (v > m) m = v; } return m; }
+void hucreKonum(int n, int& r, int& c) { r = n / TS; c = n % TS; if (r & 1) c = TS - 1 - c; }   // zikzak
+void taramaCiz() {
+  GFXcanvas16& g = *cv;
+  g.fillScreen(ST77XX_BLACK); g.setFont(); g.setTextWrap(false);
+  float m = taramaMax();
+  if (!tBitti) {
+    const int cw = 20, ch = 15, ox = 4, oy = 4;
+    for (int r = 0; r < TR; r++) for (int c = 0; c < TS; c++) g.drawRect(ox + c * cw, oy + r * ch, cw, ch, rgb(40, 40, 50));
+    for (int i = 0; i < tSay; i++) { int r, c; hucreKonum(i, r, c); g.fillRect(ox + c * cw + 1, oy + r * ch + 1, cw - 2, ch - 2, isiRenk(tVal[r][c] / m)); }
+    if (tSay < TS * TR) { int r, c; hucreKonum(tSay, r, c); g.drawRect(ox + c * cw, oy + r * ch, cw, ch, ST77XX_WHITE); g.drawRect(ox + c * cw + 1, oy + r * ch + 1, cw - 2, ch - 2, ST77XX_WHITE); }
+    g.setTextSize(2); g.setTextColor(ST77XX_WHITE); g.setCursor(214, 8); g.print(tSay); g.print("/"); g.print(TS * TR);
+    g.setTextSize(1); g.setTextColor(0x8410); g.setCursor(214, 30); g.print("simdiki:");
+    g.setTextSize(2); g.setTextColor(0xFD20); g.setCursor(214, 42); g.print(farkMv(), 1);
+    g.setTextSize(1); g.setTextColor(0x8410); g.setCursor(214, 62); g.print("mV");
+    g.setCursor(214, 80); derinlikYaz(g, 214, 80);
+    g.setTextColor(rgb(110, 110, 120)); g.setCursor(214, 100); g.print("Bas: nokta al");
+    g.setCursor(214, 112); g.print("Zikzak ilerler");
+  } else {
+    // izometrik 3D gorunum: her hucre bir prizma (ust yuz + iki on yuz), arkadan one cizilir
+    const int dx = 11, dy = 5, X0 = 170, Y0 = 44, HM = 36;
+    auto px = [&](float c, float r) { return (int)(X0 + (c - r) * dx); };
+    auto py = [&](float c, float r) { return (int)(Y0 + (c + r) * dy); };
+    for (int k = 0; k <= TS + TR - 2; k++) for (int r = 0; r < TR; r++) {
+      int c = k - r; if (c < 0 || c >= TS) continue;
+      float v = tVal[r][c] / m; int h = (int)(v * HM); if (h < -8) h = -8;
+      uint16_t col = isiRenk(v);
+      uint16_t koyu = ((col >> 1) & 0x7BEF), dahaKoyu = ((col >> 2) & 0x39E7);
+      int ax = px(c, r), ay = py(c, r) - h, bx2 = px(c + 1, r), by2 = py(c + 1, r) - h;
+      int cx2 = px(c + 1, r + 1), cy2 = py(c + 1, r + 1) - h, ex = px(c, r + 1), ey = py(c, r + 1) - h;
+      if (h > 0) {
+        // on-sol yuz (r+1 tarafi) ve on-sag yuz (c+1 tarafi)
+        g.fillTriangle(ex, ey, cx2, cy2, cx2, cy2 + h, koyu); g.fillTriangle(ex, ey, cx2, cy2 + h, ex, ey + h, koyu);
+        g.fillTriangle(bx2, by2, cx2, cy2, cx2, cy2 + h, dahaKoyu); g.fillTriangle(bx2, by2, cx2, cy2 + h, bx2, by2 + h, dahaKoyu);
+      }
+      g.fillTriangle(ax, ay, bx2, by2, cx2, cy2, col); g.fillTriangle(ax, ay, cx2, cy2, ex, ey, col);
+      g.drawLine(ax, ay, bx2, by2, rgb(20, 20, 20)); g.drawLine(ax, ay, ex, ey, rgb(20, 20, 20));
+    }
+    g.setTextSize(1); g.setTextColor(ST77XX_WHITE); g.setCursor(4, 4); g.print("TARAMA TAMAM - 3D");
+    g.setTextColor(0x8410); g.setCursor(4, 16); g.print("max "); g.print(m, 1); g.print(" mV");
+    g.setTextColor(rgb(110, 110, 120)); g.setCursor(226, 4); g.print("Bas: yeni");
+    g.setCursor(226, 16); g.print("tarama");
+  }
+  cvGonder();
+}
+
+// ---------------- KAZANC ----------------
+void kazancCiz() {
+  GFXcanvas16& g = *cv;
+  g.fillScreen(ST77XX_BLACK); g.setFont(); g.setTextWrap(false);
+  g.setFont(&FreeSansBold24pt7b); g.setTextColor(ST77XX_WHITE);
+  char b[12]; snprintf(b, sizeof(b), KAZANC[g_kaz] == (int)KAZANC[g_kaz] ? "x%.0f" : "x%.1f", KAZANC[g_kaz]);
+  int16_t bx, by; uint16_t bw, bh; g.getTextBounds(b, 0, 0, &bx, &by, &bw, &bh);
+  g.setCursor(160 - bw / 2 - bx, 50); g.print(b);
+  g.setFont();
+  for (int i = 0; i < NKAZ; i++) g.fillRoundRect(28 + i * 24, 64, 18, 10, 3, i <= g_kaz ? rgb(220, 40, 40) : rgb(50, 50, 60));
+  g.setTextSize(2); g.setTextColor(0xC618); g.setCursor(40, 88); g.print("Sensor: "); g.setTextColor(0x07FF); g.print(g_iki ? "GRADYO (2)" : "TEK (A0)");
+  g.setTextSize(1); g.setTextColor(rgb(110, 110, 120)); g.setCursor(40, 112); g.print("Cevir: kazanc   Kisa bas: sensor modu");
+  cvGonder();
+}
+
+// ---------------- SIFRE GIRISI (acilis ve degistirme) ----------------
+void sifreCiz(const char* baslik, int dig[4], int hane, const char* mesaj, uint16_t renk) {
   display.fillScreen(ST77XX_BLACK);
   logoCiz(34, 30, 22);
-  display.setTextSize(2); display.setTextColor(ST77XX_WHITE); display.setCursor(70, 22); display.print("SIFRE GIRIN");
+  display.setFont(); display.setTextSize(2); display.setTextColor(ST77XX_WHITE); display.setCursor(70, 22); display.print(baslik);
   for (int i = 0; i < 4; i++) {
     int x = 52 + i * 58, y = 62;
     uint16_t c = (i == hane) ? rgb(230, 40, 40) : rgb(70, 70, 80);
@@ -2287,97 +2463,107 @@ void sifreCiz(int dig[4], int hane, const char* mesaj, uint16_t renk) {
   display.setTextSize(1); display.setTextColor(renk);
   display.setCursor((EW - strlen(mesaj) * 6) / 2, 136); display.print(mesaj);
   display.setTextColor(rgb(110, 110, 120));
-  display.setCursor(40, 154); display.print("Cevir: rakam    Bas: sonraki hane");
+  display.setCursor(22, 154); display.print("Cevir: rakam   Bas: sonraki hane   Uzun: iptal");
 }
-void sifreEkrani() {
+// 4 hane okur. out'a yazar. Uzun basilirsa (iptalOlur ise) false doner.
+bool sifreOku(const char* baslik, char out[5], bool iptalOlur, const char* ilkMesaj = "", uint16_t ilkRenk = ST77XX_WHITE) {
   int dig[4] = {0, 0, 0, 0}, hane = 0;
-  const char* msg = ""; uint16_t mr = ST77XX_WHITE;
-  sifreCiz(dig, hane, msg, mr);
+  sifreCiz(baslik, dig, hane, ilkMesaj, ilkRenk);
   encAdim();
   for (;;) {
-    int a = encAdim();
-    if (a != 0) { dig[hane] = (dig[hane] + (a > 0 ? 1 : 9)) % 10; sifreCiz(dig, hane, "", mr); }
-    if (butonBasildi()) {
+    arkaPlanIsleri();
+    Girdi g = girdiOku();
+    if (g.uzun && iptalOlur) return false;
+    if (g.rot) { dig[hane] = (dig[hane] + (g.rot > 0 ? 1 : 9)) % 10; sifreCiz(baslik, dig, hane, "", ST77XX_WHITE); }
+    if (g.kisa) {
       hane++;
-      if (hane >= 4) {
-        bool ok = true;
-        for (int i = 0; i < 4; i++) if (dig[i] != CIHAZ_SIFRE[i] - '0') ok = false;
-        if (ok) { sifreCiz(dig, 4, "SIFRE DOGRU", rgb(40, 220, 90)); delay(600); return; }
-        for (int i = 0; i < 4; i++) dig[i] = 0;
-        hane = 0; sifreCiz(dig, hane, "SIFRE YANLIS - tekrar dene", rgb(255, 60, 60));
-      } else sifreCiz(dig, hane, "", mr);
+      if (hane >= 4) { for (int i = 0; i < 4; i++) out[i] = '0' + dig[i]; out[4] = 0; return true; }
+      sifreCiz(baslik, dig, hane, "", ST77XX_WHITE);
     }
     delay(5);
   }
 }
-
-// ---------------- CIHAZ ANA EKRANI (320x170) ----------------
-void ekranCerceve() {
-  display.fillScreen(ST77XX_BLACK);
-  logoCiz(14, 13, 11);
-  display.setFont(); display.setTextSize(2);
-  display.setTextColor(ST77XX_WHITE); display.setCursor(30, 6); display.print("BT TEKNOLOJI");
-  display.setTextColor(0x8410); display.setCursor(210, 6); display.print(g_iki ? "GRADYO" : "TEK SNS");
-  display.drawFastHLine(0, 26, EW, 0x2104);
-  display.setTextSize(1);
-  display.setTextColor(0x8410); display.setCursor(8, 160); display.print("WiFi: BT TEKNOLOJI  sifre 12345678  192.168.4.1");
-}
-// Titreme olmasin diye her kare once bellekte (canvas) cizilir, sonra ekrana tek seferde gonderilir.
-#define CV_Y 28
-#define CV_H 130
-GFXcanvas16* cv = nullptr;
-void ekranGuncelle() {
-  if (!cv) { cv = new GFXcanvas16(EW, CV_H); if (!cv || !cv->getBuffer()) { cv = nullptr; return; } }
-  GFXcanvas16& g = *cv;
-  const int Y = -CV_Y;                       // ekran koordinatini canvas koordinatina cevir
-  g.fillScreen(ST77XX_BLACK);
-  g.setFont(); g.setTextSize(1); g.setTextWrap(false);
-  if (!adsOk) {
-    g.setTextColor(0xF800); g.setTextSize(3); g.setCursor(43, 60 + Y); g.print("ADS1115 YOK");
-    g.setTextSize(1); g.setTextColor(0x8410); g.setCursor(40, 100 + Y); g.print("SDA=19  SCL=18  VDD=3.3V  ADDR=GND");
-  } else if (g_refDurum == 1) {
-    g.setTextColor(0xFD20); g.setTextSize(3); g.setCursor(25, 60 + Y); g.print("REFERANS...");
-    g.setTextSize(2); g.setTextColor(0xC618); g.setCursor(70, 100 + Y); g.print("sabit tut");
-  } else {
-    float d = g_dmv - (g_refVar ? (float)g_ref : 0);
-    g.setFont(&FreeSansBold18pt7b); g.setTextColor(ST77XX_WHITE);
-    char b[20]; snprintf(b, sizeof(b), "%+.1f", d);
-    int16_t x1, y1; uint16_t w, h; g.getTextBounds(b, 0, 0, &x1, &y1, &w, &h);
-    g.setCursor((EW - w) / 2, 66 + Y); g.print(b);
-    g.setFont(); g.setTextSize(1);
-    const char* alt = !g_refVar ? "mV  (REFERANS icin butona bas)" : (g_refDurum == 3 ? "mV  (referans alinirken oynadi)" : "mV fark");
-    g.setTextColor(g_refDurum == 3 ? 0xFD20 : 0x8410);
-    g.setCursor((EW - strlen(alt) * 6) / 2, 76 + Y); g.print(alt);
-    int v = constrain((int)(d * KAZANC[g_kaz] / BAR_MV * 148.0f), -148, 148);
-    g.drawRect(9, 90 + Y, 302, 14, 0x4208); g.drawFastVLine(160, 87 + Y, 20, 0x8410);
-    if (v > 0) g.fillRect(161, 92 + Y, v, 10, 0xFD20); else if (v < 0) g.fillRect(160 + v, 92 + Y, -v, 10, 0x5DDF);
-    g.setTextSize(2); g.setTextColor(0xC618);
-    g.setCursor(8, 116 + Y);  g.print("S1 "); g.print((float)g_s1, 3);
-    if (g_iki) { g.setCursor(170, 116 + Y); g.print("S2 "); g.print((float)g_s2, 3); }
-    g.setTextSize(1); g.setCursor(8, 140 + Y);
-    float dz = g_derin;
-    if (!g_iki) g.print("Derinlik: TEK modda yok");
-    else if (!g_refVar) g.print("Derinlik: once REFERANS");
-    else if (dz >= 0) { g.setTextColor(0x07FF); g.print("Derinlik ~"); g.print((int)(dz + 0.5f)); g.print(" cm"); }
-    else if (dz == -2) g.print("Derinlik: cok yakin");
-    else g.print("Derinlik: -");
-    g.setTextColor(0xFD20); g.setCursor(214, 140 + Y); g.print("KAZANC x");
-    g.print(KAZANC[g_kaz], KAZANC[g_kaz] == (int)KAZANC[g_kaz] ? 0 : 1);
+void acilisSifresi() {
+  char s[5]; const char* msg = ""; uint16_t rk = ST77XX_WHITE;
+  for (;;) {
+    sifreOku("SIFRE GIRIN", s, false, msg, rk);
+    if (strcmp(s, g_pin) == 0) {
+      int d[4]; for (int i = 0; i < 4; i++) d[i] = s[i] - '0';
+      sifreCiz("SIFRE GIRIN", d, 4, "SIFRE DOGRU", rgb(40, 220, 90)); delay(500); return;
+    }
+    msg = "SIFRE YANLIS - tekrar dene"; rk = rgb(255, 60, 60);
   }
-  display.drawRGBBitmap(0, CV_Y, g.getBuffer(), EW, CV_H);   // tek seferde gonder
+}
+void sifreDegistir() {
+  char eski[5], y1[5], y2[5];
+  if (!sifreOku("ESKI SIFRE", eski, true)) return;
+  if (strcmp(eski, g_pin) != 0) { int d[4] = {0,0,0,0}; sifreCiz("ESKI SIFRE", d, 0, "ESKI SIFRE YANLIS", rgb(255, 60, 60)); delay(1500); return; }
+  if (!sifreOku("YENI SIFRE", y1, true)) return;
+  if (!sifreOku("YENI (TEKRAR)", y2, true)) return;
+  int d[4]; for (int i = 0; i < 4; i++) d[i] = y1[i] - '0';
+  if (strcmp(y1, y2) != 0) { sifreCiz("YENI (TEKRAR)", d, 4, "IKISI AYNI DEGIL - degismedi", rgb(255, 60, 60)); delay(1600); return; }
+  strcpy(g_pin, y1); prefs.putString("pin", g_pin);
+  sifreCiz("SIFRE DEGISTI", d, 4, "YENI SIFRE KAYDEDILDI", rgb(40, 220, 90)); delay(1500);
 }
 
-bool g_ekranAcik = true;
-unsigned long g_uyandirMs = 0;     // telefon bagliyken butona basinca ekran 8 sn acilir
+// ---------------- ekran gecisleri ----------------
+void modaGir(Mod m) {
+  g_mod = m;
+  if (!g_ekranAcik) return;
+  switch (m) {
+    case M_MENU:    menuCiz(); break;
+    case M_POINTER: baslikCiz("POINTER", "Bas: REFERANS   Cevir: kazanc   Uzun: MENU"); break;
+    case M_TARAMA:  baslikCiz("3D TARAMA", "Bas: nokta al   Uzun: MENU"); break;
+    case M_KAZANC:  baslikCiz("KAZANC", "Uzun bas: MENU"); break;
+    default: break;
+  }
+}
 void ekranAc() {
   if (g_ekranAcik) return;
   digitalWrite(TFT_BL, HIGH); display.enableSleep(false); delay(5);
-  g_ekranAcik = true; ekranCerceve();
+  g_ekranAcik = true; modaGir(g_mod);
 }
 void ekranKapat() {
   if (!g_ekranAcik) return;
   display.fillScreen(ST77XX_BLACK); display.enableSleep(true);
   digitalWrite(TFT_BL, LOW); g_ekranAcik = false;
+}
+void ekranGuncelle() {
+  if (!cv) return;
+  if (g_mod == M_POINTER) pointerCiz();
+  else if (g_mod == M_TARAMA) taramaCiz();
+  else if (g_mod == M_KAZANC) kazancCiz();
+}
+void girdiIsle(const Girdi& g) {
+  switch (g_mod) {
+    case M_MENU:
+      if (g.rot) { g_menuSec = (g_menuSec + (g.rot > 0 ? 1 : 3)) % 4; menuCiz(); }
+      if (g.kisa) {
+        if (g_menuSec == 0) modaGir(M_POINTER);
+        else if (g_menuSec == 1) modaGir(M_TARAMA);
+        else if (g_menuSec == 2) { sifreDegistir(); modaGir(M_MENU); }
+        else modaGir(M_KAZANC);
+      }
+      break;
+    case M_POINTER:
+      if (g.uzun) { modaGir(M_MENU); break; }
+      if (g.rot) { g_kaz = constrain(g_kaz + (g.rot > 0 ? 1 : -1), 0, NKAZ - 1); prefs.putInt("kaz", g_kaz); modaGir(M_POINTER); }
+      if (g.kisa) { g_btnCal = true; referansAl(); }
+      break;
+    case M_TARAMA:
+      if (g.uzun) { modaGir(M_MENU); break; }
+      if (g.kisa) {
+        if (tBitti) taramaSifirla();
+        else { if (!g_refVar) referansAl(); int r, c; hucreKonum(tSay, r, c); tVal[r][c] = farkMv(); tSay++; if (tSay >= TS * TR) tBitti = true; g_btnCal = true; }
+      }
+      break;
+    case M_KAZANC:
+      if (g.uzun) { modaGir(M_MENU); break; }
+      if (g.rot) { g_kaz = constrain(g_kaz + (g.rot > 0 ? 1 : -1), 0, NKAZ - 1); prefs.putInt("kaz", g_kaz); }
+      if (g.kisa) { g_iki = !g_iki; prefs.putBool("iki", g_iki); g_refVar = false; g_refDurum = 0; taramaSifirla(); modaGir(M_KAZANC); }
+      break;
+    default: break;
+  }
 }
 
 void handleRoot() {
@@ -2453,39 +2639,20 @@ void setup() {
   xTaskCreatePinnedToCore(olcumGorevi, "olcum", 4096, NULL, 1, NULL, 1);   // sensor isinsin diye erken basla
 
   acilisEkrani();                      // BT logosu ~3 sn
-  sifreEkrani();                       // 4 haneli sifre
-  ekranCerceve();
-  wifiBaslat();
+  String p = prefs.getString("pin", "1212");
+  if (p.length() == 4) strcpy(g_pin, p.c_str());
+  acilisSifresi();                     // 4 haneli sifre
+  wifiBaslat(); g_wifiAktif = true;
+  modaGir(M_MENU);
   Serial.println("Hazir -> http://192.168.4.1");
 }
 
 void loop() {
-  dns.processNextRequest();
-  server.handleClient();
-  // --- buton: kisa bas = REFERANS, 1.5 sn basili tut = GRADYO/TEK sensor ---
-  static bool basili = false, uzunYapildi = false;
-  static unsigned long basMs = 0;
-  bool b = !(digitalRead(BTN_PIN) && digitalRead(BOOT_PIN));
-  if (b && !basili) { basili = true; uzunYapildi = false; basMs = millis(); }
-  if (b && basili && !uzunYapildi && millis() - basMs > 1500) {
-    uzunYapildi = true;
-    g_iki = !g_iki; prefs.putBool("iki", g_iki);
-    g_refVar = false; g_refDurum = 0; g_uyandirMs = millis(); if (g_ekranAcik) ekranCerceve();
-  }
-  if (!b && basili) {
-    basili = false;
-    if (!uzunYapildi && millis() - basMs > 40) {
-      g_btnCal = true;                 // telefonda veri noktasi (eski D6 butonu gibi)
-      referansAl();                    // cihazda 1.5 sn ortalama referans
-      g_uyandirMs = millis();
-    }
-  }
-  // --- encoder: cevir = KAZANC (ince adim) ---
-  int adim = encAdim();
-  if (adim != 0) {
-    g_kaz = constrain(g_kaz + (adim > 0 ? 1 : -1), 0, NKAZ - 1);
-    prefs.putInt("kaz", g_kaz);
-    g_uyandirMs = millis();
+  arkaPlanIsleri();
+  Girdi g = girdiOku();
+  if (g.rot || g.kisa || g.uzun) {
+    if (!g_ekranAcik) { ekranAc(); }       // kapaliyken ilk dokunus sadece ekrani acar
+    else girdiIsle(g);
   }
   // --- telefon baglaninca ekran kapanir, ayrilinca acilir ---
   static unsigned long lastSta = 0;
@@ -2496,7 +2663,7 @@ void loop() {
     if (telefon && !uyanik) ekranKapat(); else ekranAc();
   }
   static unsigned long lastEkran = 0;
-  if (g_ekranAcik && millis() - lastEkran > 200) { lastEkran = millis(); ekranGuncelle(); }
+  if (g_ekranAcik && millis() - lastEkran > 150) { lastEkran = millis(); ekranGuncelle(); }
   static unsigned long lastPrint = 0;
   if (millis() - lastPrint > 500) {
     lastPrint = millis();
