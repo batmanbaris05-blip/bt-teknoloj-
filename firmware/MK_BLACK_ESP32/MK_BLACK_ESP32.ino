@@ -4207,10 +4207,15 @@ void setup() {
   if (adsOk) { ads.setGain(GAIN_ONE); ads.setDataRate(RATE_ADS1115_860SPS); }
   Serial.println(adsOk ? "ADS1115 bulundu" : "ADS1115 YOK");
 
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASS);
+  // WiFi: BT Technology'deki gibi temiz baslat (eski kayitli ayar sifre/kanal karistirmasin)
+  WiFi.persistent(false);
+  WiFi.disconnect(true, true);
+  WiFi.mode(WIFI_OFF); delay(100);
+  WiFi.mode(WIFI_AP);  delay(100);
+  WiFi.softAPConfig(IPAddress(192,168,4,1), IPAddress(192,168,4,1), IPAddress(255,255,255,0));
+  WiFi.softAP(AP_SSID, AP_PASS, 6, 0, 4);   // kanal 6, gorunur, en fazla 4 cihaz
   WiFi.setSleep(false);
-  delay(300);
+  delay(200);
   Serial.print("AP IP: "); Serial.println(WiFi.softAPIP());
   dns.start(53, "*", IPAddress(192, 168, 4, 1));
   httpUpdater.setup(&server);
