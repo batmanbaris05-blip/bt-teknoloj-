@@ -16,7 +16,10 @@
      ADS1115      : SDA=19  SCL=18  VDD=3.3V  ADDR=GND (0x48)
      Sensor 1 OUT -> (10k/15k bolucu) -> A0
      Sensor 2 OUT -> (10k/15k bolucu) -> A1      (SYN ve REF bos)
-     Encoder      : A=33  B=25  SW=26  -> SW = RESET / referans al
+     Encoder      : A=33  B=25  SW=26
+                    cevir = KAZANC x1..x32 (varsayilan x4, kalici)
+                    kisa bas = RESET / referans al
+                    1.5 sn basili tut = GRADYO (2 sensor farki) <-> TEK sensor (A0)
      BOOT tusu    : GPIO0 -> o da RESET
    ===================================================================== */
 #include <WiFi.h>
@@ -29,6 +32,7 @@
 #include <Adafruit_ST7789.h>
 #include <Adafruit_ADS1X15.h>
 #include <Fonts/FreeSansBold18pt7b.h>
+#include <Preferences.h>
 
 const char* AP_SSID = "M&K BLACK";
 const char* AP_PASS = "12345678";
@@ -48,13 +52,24 @@ const char* AP_PASS = "12345678";
 
 // Bolucu orani: 10k (ust) + 15k (alt) => 0.6.  Bolucu yoksa 1.0 yap.
 #define DIV_ORAN 0.6f
-// Tek sensor kullanilirsa 0 yap (sadece A0 okunur).
-#define IKI_SENSOR 1
-// Telefon arayuzu olcegi: 100 mV fark = arayuzde tam sapma (hassasiyet 1'de).
-// Arayuz cok hassas gelirse kucult, az gelirse buyut.
+// Temel olcek: KAZANC x1'de 100 mV = arayuzde tam sapma.
 #define UI_OLCEK 0.35f
-// Cihaz ekranindaki cubugun tam olcegi (mV, iki yana)
 #define BAR_MV 100.0f
+// Encoder ile secilen kazanc kademeleri (cihazda kalici)
+const float KAZANC[] = {1, 2, 4, 8, 16, 32};
+const int   NKAZ = 6;
+int  g_kaz = 2;          // varsayilan x4 (eski surumun 4 kati guclu)
+bool g_iki = true;       // true = GRADYO (A0-A1), false = TEK sensor (A0)
+Preferences prefs;
+// Encoder bir tikta kac sayim veriyor (cogu 4). Kademe 2 atliyorsa 2 yap.
+#define COUNTS_PER_DETENT 4
+volatile int32_t encCount = 0;
+volatile uint8_t encState = 0;
+static const int8_t ENC_TAB[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
+void IRAM_ATTR encISR() {
+  encState = ((encState << 2) | (digitalRead(ENC_A) << 1) | digitalRead(ENC_B)) & 0x0F;
+  encCount = encCount + ENC_TAB[encState];
+}
 
 #define EW 320
 #define EH 170
@@ -4125,7 +4140,7 @@ void olcumGorevi(void*) {
   for (;;) {
     if (!adsOk) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }
     float v1 = okuV(0, 4);
-    float v2 = IKI_SENSOR ? okuV(1, 4) : 0.0f;
+    float v2 = g_iki ? okuV(1, 4) : 0.0f;
     float d = (v1 - v2) * 1000.0f;                // mV
     sm = ilk ? d : sm + (d - sm) * 0.3f; ilk = false;
     g_s1 = v1; g_s2 = v2; g_dmv = sm; g_okumaSay++;
@@ -4138,7 +4153,7 @@ void ekranCerceve() {
   display.fillScreen(ST77XX_BLACK);
   display.setFont(); display.setTextSize(2);
   display.setTextColor(0x5DDF); display.setCursor(8, 6); display.print("M&K BLACK");
-  display.setTextColor(0x8410); display.setCursor(196, 6); display.print(IKI_SENSOR ? "GRADYO" : "EMS-100");
+  display.setTextColor(0x8410); display.setCursor(196, 6); display.print(g_iki ? "GRADYO" : "TEK SNS");
   display.drawFastHLine(0, 26, EW, 0x2104);
   display.setTextSize(1);
   display.setTextColor(0x8410); display.setCursor(8, 158); display.print("WiFi: M&K BLACK   sifre 12345678   192.168.4.1");
@@ -4159,13 +4174,14 @@ void ekranGuncelle() {
   display.setFont(); display.setTextSize(1); display.setTextColor(0x8410);
   const char* alt = g_refVar ? "mV fark" : "mV  (RESET icin butona bas)";
   display.setCursor((EW - strlen(alt) * 6) / 2, 76); display.print(alt);
-  int v = constrain((int)(d / BAR_MV * 148.0f), -148, 148);
+  int v = constrain((int)(d * KAZANC[g_kaz] / BAR_MV * 148.0f), -148, 148);
   display.drawRect(9, 90, 302, 14, 0x4208); display.drawFastVLine(160, 87, 20, 0x8410);
   if (v > 0) display.fillRect(161, 92, v, 10, 0xFD20); else if (v < 0) display.fillRect(160 + v, 92, -v, 10, 0x5DDF);
   display.setTextSize(2); display.setTextColor(0xC618);
   display.setCursor(8, 118);  display.print("S1 "); display.print((float)g_s1, 3);
-  if (IKI_SENSOR) { display.setCursor(170, 118); display.print("S2 "); display.print((float)g_s2, 3); }
+  if (g_iki) { display.setCursor(170, 118); display.print("S2 "); display.print((float)g_s2, 3); }
   display.setTextSize(1); display.setCursor(8, 140); display.print("Volt (sensor ucu)");
+  display.setTextColor(0xFD20); display.setCursor(200, 140); display.print("KAZANC x"); display.print((int)KAZANC[g_kaz]);
 }
 
 void handleRoot() {
@@ -4179,7 +4195,7 @@ void handleRoot() {
 void handleData() {
   int cal = g_btnCal ? 1 : 0; g_btnCal = false;
   if (!adsOk) { server.send(503, "application/json", "{\"err\":\"ads\"}"); return; }
-  float u = 25.0f + (g_dmv / 1000.0f) * UI_OLCEK;
+  float u = 25.0f + (g_dmv / 1000.0f) * UI_OLCEK * KAZANC[g_kaz];
   String j = "{\"volt\":" + String(u, 5) + ",\"raw\":" + String((int)lroundf(u * 1000.0f)) +
              ",\"mv\":" + String((float)g_dmv, 2) + ",\"s1\":" + String((float)g_s1, 4) +
              ",\"s2\":" + String((float)g_s2, 4) + ",\"cal\":" + String(cal) + "}";
@@ -4196,6 +4212,11 @@ void setup() {
   pinMode(BOOT_PIN, INPUT_PULLUP);
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(ENC_A), encISR, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ENC_B), encISR, CHANGE);
+  prefs.begin("mkblack", false);
+  g_kaz = constrain(prefs.getInt("kaz", 2), 0, NKAZ - 1);
+  g_iki = prefs.getBool("iki", true);
   hspi.begin(TFT_SCLK, -1, TFT_MOSI, TFT_CS);
   display.init(170, 320);
   display.setRotation(1);              // yatay 320x170
@@ -4235,15 +4256,32 @@ void setup() {
 void loop() {
   dns.processNextRequest();
   server.handleClient();
-  static uint8_t lastBtn = 1;
-  static unsigned long lastBtnMs = 0;
-  uint8_t b = (digitalRead(BTN_PIN) && digitalRead(BOOT_PIN)) ? 1 : 0;
-  if (b == 0 && lastBtn == 1 && millis() - lastBtnMs > 300) {
-    lastBtnMs = millis();
-    g_btnCal = true;                 // telefonda RESET / veri noktasi
-    g_ref = g_dmv; g_refVar = true;  // cihaz ekraninda sifirla
+  // --- buton: kisa bas = RESET, 1.5 sn basili tut = GRADYO/TEK sensor degistir ---
+  static bool basili = false, uzunYapildi = false;
+  static unsigned long basMs = 0;
+  bool b = !(digitalRead(BTN_PIN) && digitalRead(BOOT_PIN));
+  if (b && !basili) { basili = true; uzunYapildi = false; basMs = millis(); }
+  if (b && basili && !uzunYapildi && millis() - basMs > 1500) {
+    uzunYapildi = true;
+    g_iki = !g_iki; prefs.putBool("iki", g_iki);
+    g_refVar = false; ekranCerceve();
   }
-  lastBtn = b;
+  if (!b && basili) {
+    basili = false;
+    if (!uzunYapildi && millis() - basMs > 40) {
+      g_btnCal = true;                 // telefonda RESET / veri noktasi
+      g_ref = g_dmv; g_refVar = true;  // cihaz ekraninda sifirla
+    }
+  }
+  // --- encoder: cevir = KAZANC ---
+  static int32_t encBase = 0;
+  int32_t c = encCount;
+  int32_t adim = (c - encBase) / COUNTS_PER_DETENT;
+  if (adim != 0) {
+    encBase += adim * COUNTS_PER_DETENT;
+    g_kaz = constrain(g_kaz + (adim > 0 ? 1 : -1), 0, NKAZ - 1);
+    prefs.putInt("kaz", g_kaz);
+  }
   static unsigned long lastEkran = 0;
   if (millis() - lastEkran > 200) { lastEkran = millis(); ekranGuncelle(); }
   static unsigned long lastPrint = 0;
