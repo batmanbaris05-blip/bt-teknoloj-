@@ -2279,7 +2279,29 @@ bool g_ekranAcik = true;
 unsigned long g_uyandirMs = 0;     // telefon bagliyken tusa basinca ekran 8 sn acilir
 #define CV_Y 28
 #define CV_H 130
-GFXcanvas16* cv = nullptr;         // titreme olmasin: once bellege ciz, sonra tek seferde gonder
+// Titreme olmasin: ekran once bellekte cizilir, sonra tek seferde gonderilir.
+// Bellek az (WiFi'a yer kalsin) diye alan seritler halinde cizilir: ayni cizim her serit icin tekrarlanir.
+class SeritCanvas : public GFXcanvas16 {
+ public:
+  int16_t ofs = 0, sh;
+  SeritCanvas(int16_t w, int16_t stripH, int16_t fullH) : GFXcanvas16(w, stripH), sh(stripH) { _height = fullH; HEIGHT = fullH; }
+  bool hazir() { return getBuffer() != nullptr; }
+  void drawPixel(int16_t x, int16_t y, uint16_t c) override {
+    y -= ofs; if (y < 0 || y >= sh || x < 0 || x >= _width) return; buffer[x + y * WIDTH] = c;
+  }
+  void drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t c) override {
+    y -= ofs; if (y < 0 || y >= sh) return;
+    if (x < 0) { w += x; x = 0; } if (x + w > _width) w = _width - x; if (w <= 0) return;
+    uint16_t* p = buffer + y * WIDTH + x; while (w--) *p++ = c;
+  }
+  void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t c) override {
+    if (x < 0 || x >= _width) return;
+    y -= ofs; int16_t y1 = y + h; if (y < 0) y = 0; if (y1 > sh) y1 = sh;
+    for (int16_t yy = y; yy < y1; yy++) buffer[x + yy * WIDTH] = c;
+  }
+  void fillScreen(uint16_t c) override { uint32_t n = (uint32_t)WIDTH * sh; for (uint32_t i = 0; i < n; i++) buffer[i] = c; }
+};
+SeritCanvas* cv = nullptr;
 
 // ---- giris: cevirme / kisa basma / uzun basma ----
 struct Girdi { int rot; bool kisa; bool uzun; };
@@ -2310,7 +2332,7 @@ void baslikCiz(const char* baslik, const char* ipucu) {
   display.setTextColor(rgb(110, 110, 120));
   display.setCursor((EW - strlen(ipucu) * 6) / 2, 160); display.print(ipucu);
 }
-void cvGonder() { display.drawRGBBitmap(0, CV_Y, cv->getBuffer(), EW, CV_H); }
+void cvGonder() {}                 // gonderme ekranGuncelle'de serit serit yapilir
 float farkMv() { return g_dmv - (g_refVar ? (float)g_ref : 0); }
 int sinyalYuzde() { return constrain((int)lroundf(farkMv() * KAZANC[g_kaz] / BAR_MV * 100.0f), -99, 99); }
 void derinlikYaz(GFXcanvas16& g, int x, int y) {
@@ -2529,10 +2551,23 @@ void ekranKapat() {
   digitalWrite(TFT_BL, LOW); g_ekranAcik = false;
 }
 void ekranGuncelle() {
-  if (!cv) return;
-  if (g_mod == M_POINTER) pointerCiz();
-  else if (g_mod == M_TARAMA) taramaCiz();
-  else if (g_mod == M_KAZANC) kazancCiz();
+  if (!cv || g_mod == M_MENU || g_mod == M_SIFRE) return;
+  for (int16_t o = 0; o < CV_H; o += cv->sh) {
+    cv->ofs = o;
+    if (g_mod == M_POINTER) pointerCiz();
+    else if (g_mod == M_TARAMA) taramaCiz();
+    else if (g_mod == M_KAZANC) kazancCiz();
+    display.drawRGBBitmap(0, CV_Y + o, cv->getBuffer(), EW, min((int)cv->sh, CV_H - o));
+  }
+}
+void canvasAyir() {                  // WiFi basladiktan SONRA, sigan en buyuk seridi ayir
+  const int16_t denenecek[] = {65, 33, 22, 11};
+  for (int16_t h : denenecek) {
+    cv = new SeritCanvas(EW, h, CV_H);
+    if (cv && cv->hazir()) { Serial.printf("ekran seridi %d satir, bos bellek %u\n", h, ESP.getFreeHeap()); return; }
+    delete cv; cv = nullptr;
+  }
+  Serial.println("ekran tamponu ayrilamadi");
 }
 void girdiIsle(const Girdi& g) {
   switch (g_mod) {
@@ -2628,8 +2663,6 @@ void setup() {
   display.init(170, 320);
   display.setSPISpeed(40000000);       // hizli aktarim
   display.setRotation(1);              // yatay 320x170
-  cv = new GFXcanvas16(EW, CV_H);      // ekran tamponu WiFi'dan once ayrilsin (bellek bol iken)
-  Serial.printf("ekran tamponu: %s\n", (cv && cv->getBuffer()) ? "tamam" : "YOK");
 
   Wire.begin(SDA_PIN, SCL_PIN);
   Wire.setClock(400000);
@@ -2643,6 +2676,7 @@ void setup() {
   if (p.length() == 4) strcpy(g_pin, p.c_str());
   acilisSifresi();                     // 4 haneli sifre
   wifiBaslat(); g_wifiAktif = true;
+  canvasAyir();                        // ekran tamponu WiFi'dan sonra (WiFi bellegi once alsin)
   modaGir(M_MENU);
   Serial.println("Hazir -> http://192.168.4.1");
 }
