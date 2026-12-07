@@ -2316,42 +2316,49 @@ void ekranCerceve() {
   display.setTextSize(1);
   display.setTextColor(0x8410); display.setCursor(8, 160); display.print("WiFi: BT TEKNOLOJI  sifre 12345678  192.168.4.1");
 }
+// Titreme olmasin diye her kare once bellekte (canvas) cizilir, sonra ekrana tek seferde gonderilir.
+#define CV_Y 28
+#define CV_H 130
+GFXcanvas16* cv = nullptr;
 void ekranGuncelle() {
-  display.setFont(); display.setTextSize(1);
-  display.fillRect(0, 28, EW, 130, ST77XX_BLACK);
+  if (!cv) { cv = new GFXcanvas16(EW, CV_H); if (!cv || !cv->getBuffer()) { cv = nullptr; return; } }
+  GFXcanvas16& g = *cv;
+  const int Y = -CV_Y;                       // ekran koordinatini canvas koordinatina cevir
+  g.fillScreen(ST77XX_BLACK);
+  g.setFont(); g.setTextSize(1); g.setTextWrap(false);
   if (!adsOk) {
-    display.setTextColor(0xF800); display.setTextSize(3); display.setCursor(43, 60); display.print("ADS1115 YOK");
-    display.setTextSize(1); display.setTextColor(0x8410); display.setCursor(40, 100); display.print("SDA=19  SCL=18  VDD=3.3V  ADDR=GND");
-    return;
+    g.setTextColor(0xF800); g.setTextSize(3); g.setCursor(43, 60 + Y); g.print("ADS1115 YOK");
+    g.setTextSize(1); g.setTextColor(0x8410); g.setCursor(40, 100 + Y); g.print("SDA=19  SCL=18  VDD=3.3V  ADDR=GND");
+  } else if (g_refDurum == 1) {
+    g.setTextColor(0xFD20); g.setTextSize(3); g.setCursor(25, 60 + Y); g.print("REFERANS...");
+    g.setTextSize(2); g.setTextColor(0xC618); g.setCursor(70, 100 + Y); g.print("sabit tut");
+  } else {
+    float d = g_dmv - (g_refVar ? (float)g_ref : 0);
+    g.setFont(&FreeSansBold18pt7b); g.setTextColor(ST77XX_WHITE);
+    char b[20]; snprintf(b, sizeof(b), "%+.1f", d);
+    int16_t x1, y1; uint16_t w, h; g.getTextBounds(b, 0, 0, &x1, &y1, &w, &h);
+    g.setCursor((EW - w) / 2, 66 + Y); g.print(b);
+    g.setFont(); g.setTextSize(1);
+    const char* alt = !g_refVar ? "mV  (REFERANS icin butona bas)" : (g_refDurum == 3 ? "mV  (referans alinirken oynadi)" : "mV fark");
+    g.setTextColor(g_refDurum == 3 ? 0xFD20 : 0x8410);
+    g.setCursor((EW - strlen(alt) * 6) / 2, 76 + Y); g.print(alt);
+    int v = constrain((int)(d * KAZANC[g_kaz] / BAR_MV * 148.0f), -148, 148);
+    g.drawRect(9, 90 + Y, 302, 14, 0x4208); g.drawFastVLine(160, 87 + Y, 20, 0x8410);
+    if (v > 0) g.fillRect(161, 92 + Y, v, 10, 0xFD20); else if (v < 0) g.fillRect(160 + v, 92 + Y, -v, 10, 0x5DDF);
+    g.setTextSize(2); g.setTextColor(0xC618);
+    g.setCursor(8, 116 + Y);  g.print("S1 "); g.print((float)g_s1, 3);
+    if (g_iki) { g.setCursor(170, 116 + Y); g.print("S2 "); g.print((float)g_s2, 3); }
+    g.setTextSize(1); g.setCursor(8, 140 + Y);
+    float dz = g_derin;
+    if (!g_iki) g.print("Derinlik: TEK modda yok");
+    else if (!g_refVar) g.print("Derinlik: once REFERANS");
+    else if (dz >= 0) { g.setTextColor(0x07FF); g.print("Derinlik ~"); g.print((int)(dz + 0.5f)); g.print(" cm"); }
+    else if (dz == -2) g.print("Derinlik: cok yakin");
+    else g.print("Derinlik: -");
+    g.setTextColor(0xFD20); g.setCursor(214, 140 + Y); g.print("KAZANC x");
+    g.print(KAZANC[g_kaz], KAZANC[g_kaz] == (int)KAZANC[g_kaz] ? 0 : 1);
   }
-  if (g_refDurum == 1) {
-    display.setTextColor(0xFD20); display.setTextSize(3); display.setCursor(25, 60); display.print("REFERANS...");
-    display.setTextSize(2); display.setTextColor(0xC618); display.setCursor(70, 100); display.print("sabit tut");
-    return;
-  }
-  float d = g_dmv - (g_refVar ? (float)g_ref : 0);
-  display.setFont(&FreeSansBold18pt7b); display.setTextColor(ST77XX_WHITE);
-  char b[20]; snprintf(b, sizeof(b), "%+.1f", d);
-  int16_t x1, y1; uint16_t w, h; display.getTextBounds(b, 0, 0, &x1, &y1, &w, &h);
-  display.setCursor((EW - w) / 2, 66); display.print(b);
-  display.setFont(); display.setTextSize(1);
-  const char* alt = !g_refVar ? "mV  (REFERANS icin butona bas)" : (g_refDurum == 3 ? "mV  (referans alinirken oynadi)" : "mV fark");
-  display.setTextColor(g_refDurum == 3 ? 0xFD20 : 0x8410);
-  display.setCursor((EW - strlen(alt) * 6) / 2, 76); display.print(alt);
-  int v = constrain((int)(d * KAZANC[g_kaz] / BAR_MV * 148.0f), -148, 148);
-  display.drawRect(9, 90, 302, 14, 0x4208); display.drawFastVLine(160, 87, 20, 0x8410);
-  if (v > 0) display.fillRect(161, 92, v, 10, 0xFD20); else if (v < 0) display.fillRect(160 + v, 92, -v, 10, 0x5DDF);
-  display.setTextSize(2); display.setTextColor(0xC618);
-  display.setCursor(8, 116);  display.print("S1 "); display.print((float)g_s1, 3);
-  if (g_iki) { display.setCursor(170, 116); display.print("S2 "); display.print((float)g_s2, 3); }
-  display.setTextSize(1); display.setCursor(8, 140);
-  float dz = g_derin;
-  if (!g_iki) display.print("Derinlik: TEK modda yok");
-  else if (!g_refVar) display.print("Derinlik: once REFERANS");
-  else if (dz >= 0) { display.setTextColor(0x07FF); display.print("Derinlik ~"); display.print((int)(dz + 0.5f)); display.print(" cm"); }
-  else if (dz == -2) display.print("Derinlik: cok yakin");
-  else display.print("Derinlik: -");
-  display.setTextColor(0xFD20); display.setCursor(214, 140); display.print("KAZANC x"); display.print(KAZANC[g_kaz], KAZANC[g_kaz] == (int)KAZANC[g_kaz] ? 0 : 1);
+  display.drawRGBBitmap(0, CV_Y, g.getBuffer(), EW, CV_H);   // tek seferde gonder
 }
 
 bool g_ekranAcik = true;
@@ -2427,7 +2434,10 @@ void setup() {
   g_iki = prefs.getBool("iki", true);
   hspi.begin(TFT_SCLK, -1, TFT_MOSI, TFT_CS);
   display.init(170, 320);
+  display.setSPISpeed(40000000);       // hizli aktarim
   display.setRotation(1);              // yatay 320x170
+  cv = new GFXcanvas16(EW, CV_H);      // ekran tamponu WiFi'dan once ayrilsin (bellek bol iken)
+  Serial.printf("ekran tamponu: %s\n", (cv && cv->getBuffer()) ? "tamam" : "YOK");
 
   Wire.begin(SDA_PIN, SCL_PIN);
   Wire.setClock(400000);
