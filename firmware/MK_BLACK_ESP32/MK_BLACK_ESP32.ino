@@ -2237,6 +2237,12 @@ void logoCiz(int cx, int cy, int R) {
     float ra = a * DEG_TO_RAD;
     display.fillCircle(cx + (int)((R - 5) * cosf(ra)), cy + (int)((R - 5) * sinf(ra)), 1, rgb(255, 150, 150));
   }
+  if (R < 30) {                                                          // kucuk logo: basit yazi
+    display.setFont(); display.setTextSize(1);
+    display.setTextColor(rgb(70, 0, 6)); display.setCursor(cx - 5, cy - 2); display.print("BT");
+    display.setTextColor(ST77XX_WHITE);  display.setCursor(cx - 6, cy - 3); display.print("BT");
+    return;
+  }
   display.setFont(&FreeSansBold24pt7b);
   int16_t x1, y1; uint16_t w, h; display.getTextBounds("BT", 0, 0, &x1, &y1, &w, &h);
   int tx = cx - w / 2 - x1, ty = cy - h / 2 - y1;
