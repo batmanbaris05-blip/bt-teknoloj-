@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M&K BLACK Yükleyici</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.0.1/dist/web/install-button.js?module"></script>
+<style>
+body{margin:0;background:#0d1014;color:#e8edf2;font:16px/1.5 system-ui,Segoe UI,Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.k{max-width:460px;padding:28px 22px;text-align:center}
+h1{font-size:26px;letter-spacing:.06em;margin:0 0 4px}
+.s{color:#8b97a6;margin:0 0 26px;font-size:14px}
+esp-web-install-button button[slot=activate]{background:#2f9bff;color:#fff;border:0;border-radius:12px;padding:16px 34px;font-size:18px;font-weight:700;cursor:pointer}
+ol{text-align:left;color:#b9c3cf;font-size:14px;margin:26px 0 0;padding-left:20px}
+.u{color:#ff8a65;font-size:14px}
+</style></head><body><div class="k">
+<h1>M&amp;K BLACK</h1>
+<p class="s">EMS-100 + ADS1115 · ESP32 Dev Module · sürüm ADS-1</p>
+<esp-web-install-button manifest="manifest.json">
+  <button slot="activate">CİHAZA YÜKLE</button>
+  <span slot="unsupported" class="u">Bu tarayıcı desteklemiyor. Bilgisayarda Chrome veya Edge ile aç.</span>
+  <span slot="not-allowed" class="u">Sayfa https ile açılmalı.</span>
+</esp-web-install-button>
+<ol>
+<li>Kartı USB ile bilgisayara tak. Arduino IDE açıksa kapat (portu tutar).</li>
+<li><b>CİHAZA YÜKLE</b>'ye bas, listeden kartın portunu (COM) seç, <b>Bağlan</b>.</li>
+<li><b>Install</b> de. Bağlanamazsa kartın <b>BOOT</b> tuşunu basılı tutup tekrar dene.</li>
+<li>Bitince kart yeniden açılır: WiFi <b>M&amp;K BLACK</b> / 12345678 → 192.168.4.1</li>
+</ol>
+</div></body></html>

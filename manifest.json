@@ -1,0 +1,8 @@
+{
+  "name": "M&K BLACK (EMS-100 + ADS1115)",
+  "version": "ADS-1",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "MK_BLACK_ADS_TAM_0x0.bin", "offset": 0 } ] }
+  ]
+}
