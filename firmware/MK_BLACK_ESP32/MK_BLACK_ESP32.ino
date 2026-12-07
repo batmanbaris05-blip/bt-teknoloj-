@@ -41,7 +41,7 @@
 
 const char* AP_SSID = "BT TEKNOLOJI";
 const char* AP_PASS = "12345678";
-const char  CIHAZ_SIFRE[5] = "1234";   // acilis sifresi (4 hane)
+const char  CIHAZ_SIFRE[5] = "1212";   // acilis sifresi (4 hane)
 
 #define TFT_MOSI 13
 #define TFT_SCLK 14
