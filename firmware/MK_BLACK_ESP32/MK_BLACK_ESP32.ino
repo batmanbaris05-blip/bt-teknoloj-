@@ -1,68 +1,67 @@
 /* =====================================================================
-   M&K BLACK technology  -  ESP32 Dev Module surumu   FGM-3 manyetometre
-   ESP8266 "bt_full_app" uygulamasinin ekranli ESP32 kartimiza uyarlanmis hali.
-   Telefon arayuzu: SURUM-26 + Canli Tarama'da RESET yaninda GERI tusu,
-   alttaki SURUM/P/tumsek/kararli satiri kaldirildi.
+   M&K BLACK technology  -  ESP32 Dev Module surumu
+   Sensor: 2 x Lugatek EMS-100 fluxgate (analog OUT) -> ADS1115 -> gradyometre
+   Telefon arayuzu: SURUM-26 + Canli Tarama'da RESET yaninda GERI tusu.
 
    KART : ESP32 Dev Module (1.9" ST7789 170x320 ekranli kart)
-          (ESP32S3 Dev Module secilirse BT S3 karti pinleri otomatik kullanilir:
-           ST7735 CS8 DC9 RST10 MOSI11 SCK12, encoder SW6, buzzer 7, FGM GPIO1)
           Arduino: Tools > Board > "ESP32 Dev Module"
           Partition Scheme: "Minimal SPIFFS (1.9MB APP with OTA)"
-   KUTUPHANE: Adafruit GFX Library, Adafruit ST7735 and ST7789 Library
+   KUTUPHANE: Adafruit GFX Library, Adafruit ST7735 and ST7789 Library,
+              Adafruit ADS1X15
    WiFi : "M&K BLACK"  sifre 12345678  ->  http://192.168.4.1
    OTA  : http://192.168.4.1/update
 
-   PINLER (pin_bul ile bulunan, calisan ekran pinleri)
-     Ekran ST7789 : MOSI=13  SCLK=14  CS=15  DC=2  RST=4  ARKA ISIK=21 (HIGH)
-     Encoder      : A=33  B=25  SW=26   -> SW = kalibrasyon / referans
-     BOOT tusu    : GPIO0 -> o da kalibrasyon
-     FGM-3        : kare dalga cikisi -> 1k/2k bolucu (3.3V) -> GPIO27
+   BAGLANTI (gradyometre kartindaki ile ayni)
+     Ekran ST7789 : MOSI=13  SCLK=14  CS=15  DC=2  RST=4  ARKA ISIK=21
+     ADS1115      : SDA=19  SCL=18  VDD=3.3V  ADDR=GND (0x48)
+     Sensor 1 OUT -> (10k/15k bolucu) -> A0
+     Sensor 2 OUT -> (10k/15k bolucu) -> A1      (SYN ve REF bos)
+     Encoder      : A=33  B=25  SW=26  -> SW = RESET / referans al
+     BOOT tusu    : GPIO0 -> o da RESET
    ===================================================================== */
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <HTTPUpdateServer.h>
 #include <SPI.h>
+#include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
+#include <Adafruit_ADS1X15.h>
 #include <Fonts/FreeSansBold18pt7b.h>
-#include <Fonts/FreeSansBold12pt7b.h>
-#include "soc/gpio_reg.h"
 
 const char* AP_SSID = "M&K BLACK";
 const char* AP_PASS = "12345678";
-// Kart secimine gore pinler OTOMATIK secilir:
-//   Arduino'da "ESP32S3 Dev Module" secilirse -> BT Technology S3 karti (ST7735 160x128)
-//   "ESP32 Dev Module" secilirse              -> 1.9" ST7789 ekranli ESP32 karti
-#if CONFIG_IDF_TARGET_ESP32S3
-#include <Adafruit_ST7735.h>
-#define KART_S3 1
-#define FGM_PIN   1
-#define BTN_PIN   6
-#define BOOT_PIN  0
-#define BUZZER    7
-#define TFT_CS    8
-#define TFT_DC    9
-#define TFT_RST  10
-#define TFT_MOSI 11
-#define TFT_CLK  12
-Adafruit_ST7735 display = Adafruit_ST7735(&SPI, TFT_CS, TFT_DC, TFT_RST);
-#else
-#define FGM_PIN  27    // FGM-3 kare dalga girisi (3.3V seviyesinde!)
-#define BTN_PIN  26    // encoder butonu = kalibrasyon (referans al)
-#define BOOT_PIN  0    // kartin BOOT tusu = kalibrasyon
+
 #define TFT_MOSI 13
 #define TFT_SCLK 14
 #define TFT_CS   15
 #define TFT_DC    2
 #define TFT_RST   4
-#define TFT_BL   21    // ekran arka isigi (HIGH = acik)
+#define TFT_BL   21
+#define SDA_PIN  19
+#define SCL_PIN  18
+#define ENC_A    33
+#define ENC_B    25
+#define BTN_PIN  26
+#define BOOT_PIN  0
+
+// Bolucu orani: 10k (ust) + 15k (alt) => 0.6.  Bolucu yoksa 1.0 yap.
+#define DIV_ORAN 0.6f
+// Tek sensor kullanilirsa 0 yap (sadece A0 okunur).
+#define IKI_SENSOR 1
+// Telefon arayuzu olcegi: 100 mV fark = arayuzde tam sapma (hassasiyet 1'de).
+// Arayuz cok hassas gelirse kucult, az gelirse buyut.
+#define UI_OLCEK 0.35f
+// Cihaz ekranindaki cubugun tam olcegi (mV, iki yana)
+#define BAR_MV 100.0f
+
 #define EW 320
 #define EH 170
 SPIClass hspi(HSPI);
 Adafruit_ST7789 display = Adafruit_ST7789(&hspi, TFT_CS, TFT_DC, TFT_RST);
-#endif
+Adafruit_ADS1115 ads;
+bool adsOk = false;
 
 const uint8_t index_html_gz[] PROGMEM = {
   0x1f,0x8b,0x08,0x00,0x00,0x00,0x00,0x00,0x02,0xff,0xbc,0xbd,0xc9,0x96,0xa3,0x48,
@@ -4108,128 +4107,66 @@ WebServer server(80);
 DNSServer dns;
 HTTPUpdateServer httpUpdater;
 
-volatile bool  g_btnCal   = false;  // butona basilinca true, /data gonderince sifirlanir
-volatile float g_periodUs = 0;      // son olculen periyot (us, kirpilmis ortalama)
+volatile bool  g_btnCal = false;   // butona basilinca true, /data gonderince sifirlanir
+volatile float g_s1 = 0, g_s2 = 0; // sensor ucundaki gerilim (V)
+volatile float g_dmv = 0;          // fark (mV), yumusatilmis
+volatile uint32_t g_okumaSay = 0;
+float g_ref = 0;                   // RESET'te alinan referans fark (mV)
+bool  g_refVar = false;
 
-#define FGM_READ() ((REG_READ(GPIO_IN_REG) >> FGM_PIN) & 1)
-
-// ---- FGM-3 periyot olcumu ----
-// 96 tek periyot olculur, siralanir, ortadaki %50'nin ortalamasi alinir.
-// Bozuk (kesmeye denk gelen) periyotlar uclarda kalir ve elenir.
-float readPeriodUs() {
-  const int M = 96;
-  static float buf[96];
-  const uint32_t mhz = getCpuFrequencyMhz();
-  const uint32_t TIMEOUT = mhz * 60000UL;   // ~60 ms
-  uint32_t tg = ESP.getCycleCount();
-  int got = 0;
-  while (got < M) {
-    while (FGM_READ())  { if (ESP.getCycleCount() - tg > TIMEOUT) return 0.0; }
-    while (!FGM_READ()) { if (ESP.getCycleCount() - tg > TIMEOUT) return 0.0; }
-    uint32_t t0 = ESP.getCycleCount();
-    while (FGM_READ())  { if (ESP.getCycleCount() - tg > TIMEOUT) return 0.0; }
-    while (!FGM_READ()) { if (ESP.getCycleCount() - tg > TIMEOUT) return 0.0; }
-    uint32_t t1 = ESP.getCycleCount();
-    buf[got++] = (float)(t1 - t0) / (float)mhz;
-  }
-  for (int i = 0; i < M; i++)
-    for (int j = i + 1; j < M; j++)
-      if (buf[j] < buf[i]) { float t = buf[i]; buf[i] = buf[j]; buf[j] = t; }
-  int a = M / 4, b = M * 3 / 4;
-  float sum = 0;
-  for (int i = a; i < b; i++) sum += buf[i];
-  return sum / (float)(b - a);
+// ---- ADS1115 olcum gorevi ----
+float okuV(uint8_t ch, int n) {
+  int32_t t = 0;
+  for (int i = 0; i < n; i++) t += ads.readADC_SingleEnded(ch);
+  return ads.computeVolts((int16_t)(t / n)) / DIV_ORAN;
 }
-
-// Olcum ayri bir gorevde surekli doner; WiFi/web sunucusu beklemez.
 void olcumGorevi(void*) {
-  float sm = 0;
+  float sm = 0; bool ilk = true;
   for (;;) {
-    float p = readPeriodUs();
-    if (p > 0.001f) {
-      sm = (sm < 0.001f) ? p : sm + (p - sm) * 0.3f;   // yumusatma (ESP8266 ile ayni)
-    } else {
-      sm = 0;                                          // sinyal yok
-    }
-    g_periodUs = sm;
-    vTaskDelay(pdMS_TO_TICKS(20));
+    if (!adsOk) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }
+    float v1 = okuV(0, 4);
+    float v2 = IKI_SENSOR ? okuV(1, 4) : 0.0f;
+    float d = (v1 - v2) * 1000.0f;                // mV
+    sm = ilk ? d : sm + (d - sm) * 0.3f; ilk = false;
+    g_s1 = v1; g_s2 = v2; g_dmv = sm; g_okumaSay++;
+    vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
 
-float g_ref = 0;             // butonla alinan referans periyot (us)
-#ifdef KART_S3
-// ---------------- CIHAZ EKRANI ----------------
-void ekranCerceve() {
-  display.fillScreen(ST77XX_BLACK);
-  display.setFont(); display.setTextSize(1);
-  display.setTextColor(0x5DDF); display.setCursor(4, 4); display.print("M&K BLACK");
-  display.setTextColor(0x8410); display.setCursor(100, 4); display.print("FGM-3");
-  display.drawFastHLine(0, 15, 160, 0x2104);
-  display.setTextColor(0x8410); display.setCursor(4, 116); display.print("WiFi: M&K BLACK  192.168.4.1");
-}
-void ekranGuncelle() {
-  float p = g_periodUs;
-  display.setFont(); display.setTextSize(1);
-  display.fillRect(0, 18, 160, 96, ST77XX_BLACK);
-  if (p < 0.001f) {
-    display.setTextColor(0xF800); display.setCursor(30, 56); display.setTextSize(2); display.print("SINYAL YOK");
-    return;
-  }
-  // fark (referans alinmissa)
-  float d = (g_ref > 0) ? (p - g_ref) * 1000.0f : 0;   // ns
-  display.setFont(&FreeSansBold12pt7b); display.setTextColor(ST77XX_WHITE);
-  char b[16]; snprintf(b, sizeof(b), "%+.0f", d);
-  int16_t x1, y1; uint16_t w, h; display.getTextBounds(b, 0, 0, &x1, &y1, &w, &h);
-  display.setCursor((160 - w) / 2, 50); display.print(b);
-  display.setFont(); display.setTextColor(0x8410); display.setCursor(64, 56); display.print(g_ref > 0 ? "ns fark" : "REF YOK");
-  // cubuk: -500..+500 ns
-  int v = constrain((int)(d / 500.0f * 70.0f), -70, 70);
-  display.drawRect(9, 70, 142, 10, 0x4208); display.drawFastVLine(80, 68, 14, 0x8410);
-  if (v > 0) display.fillRect(81, 72, v, 6, 0xFD20); else if (v < 0) display.fillRect(80 + v, 72, -v, 6, 0x5DDF);
-  // periyot ve frekans
-  display.setTextColor(0xC618);
-  display.setCursor(4, 88);  display.print("Periyot: "); display.print(p, 3); display.print(" us");
-  display.setCursor(4, 100); display.print("Frekans: "); display.print(1000000.0f / p, 0); display.print(" Hz");
-}
-
-#else
 // ---------------- CIHAZ EKRANI (320x170) ----------------
 void ekranCerceve() {
   display.fillScreen(ST77XX_BLACK);
   display.setFont(); display.setTextSize(2);
   display.setTextColor(0x5DDF); display.setCursor(8, 6); display.print("M&K BLACK");
-  display.setTextColor(0x8410); display.setCursor(250, 6); display.print("FGM-3");
+  display.setTextColor(0x8410); display.setCursor(196, 6); display.print(IKI_SENSOR ? "GRADYO" : "EMS-100");
   display.drawFastHLine(0, 26, EW, 0x2104);
   display.setTextSize(1);
   display.setTextColor(0x8410); display.setCursor(8, 158); display.print("WiFi: M&K BLACK   sifre 12345678   192.168.4.1");
 }
 void ekranGuncelle() {
-  float p = g_periodUs;
   display.setFont(); display.setTextSize(1);
   display.fillRect(0, 28, EW, 126, ST77XX_BLACK);
-  if (p < 0.001f) {
-    display.setTextColor(0xF800); display.setTextSize(3); display.setCursor(70, 70); display.print("SINYAL YOK");
-    display.setTextSize(1); display.setTextColor(0x8410); display.setCursor(70, 104); display.print("FGM-3 cikisi -> GPIO27");
+  if (!adsOk) {
+    display.setTextColor(0xF800); display.setTextSize(3); display.setCursor(43, 60); display.print("ADS1115 YOK");
+    display.setTextSize(1); display.setTextColor(0x8410); display.setCursor(40, 100); display.print("SDA=19  SCL=18  VDD=3.3V  ADDR=GND");
     return;
   }
-  float d = (g_ref > 0) ? (p - g_ref) * 1000.0f : 0;   // ns
+  float d = g_dmv - (g_refVar ? g_ref : 0);
   display.setFont(&FreeSansBold18pt7b); display.setTextColor(ST77XX_WHITE);
-  char b[16]; snprintf(b, sizeof(b), "%+.0f", d);
+  char b[20]; snprintf(b, sizeof(b), "%+.1f", d);
   int16_t x1, y1; uint16_t w, h; display.getTextBounds(b, 0, 0, &x1, &y1, &w, &h);
-  display.setCursor((EW - w) / 2, 70); display.print(b);
+  display.setCursor((EW - w) / 2, 66); display.print(b);
   display.setFont(); display.setTextSize(1); display.setTextColor(0x8410);
-  const char* alt = g_ref > 0 ? "ns fark" : "REF YOK - butona bas";
-  display.setCursor((EW - strlen(alt) * 6) / 2, 80); display.print(alt);
-  // cubuk: -500..+500 ns
-  int v = constrain((int)(d / 500.0f * 148.0f), -148, 148);
-  display.drawRect(9, 96, 302, 14, 0x4208); display.drawFastVLine(160, 93, 20, 0x8410);
-  if (v > 0) display.fillRect(161, 98, v, 10, 0xFD20); else if (v < 0) display.fillRect(160 + v, 98, -v, 10, 0x5DDF);
+  const char* alt = g_refVar ? "mV fark" : "mV  (RESET icin butona bas)";
+  display.setCursor((EW - strlen(alt) * 6) / 2, 76); display.print(alt);
+  int v = constrain((int)(d / BAR_MV * 148.0f), -148, 148);
+  display.drawRect(9, 90, 302, 14, 0x4208); display.drawFastVLine(160, 87, 20, 0x8410);
+  if (v > 0) display.fillRect(161, 92, v, 10, 0xFD20); else if (v < 0) display.fillRect(160 + v, 92, -v, 10, 0x5DDF);
   display.setTextSize(2); display.setTextColor(0xC618);
-  display.setCursor(8, 122);  display.print("P: "); display.print(p, 3); display.print(" us");
-  display.setCursor(190, 122); display.print(1000000.0f / p, 0); display.print(" Hz");
+  display.setCursor(8, 118);  display.print("S1 "); display.print((float)g_s1, 3);
+  if (IKI_SENSOR) { display.setCursor(170, 118); display.print("S2 "); display.print((float)g_s2, 3); }
+  display.setTextSize(1); display.setCursor(8, 140); display.print("Volt (sensor ucu)");
 }
-
-#endif
 
 void handleRoot() {
   server.sendHeader("Content-Encoding", "gzip");
@@ -4237,35 +4174,39 @@ void handleRoot() {
   server.send_P(200, "text/html", (const char*)index_html_gz, index_html_gz_len);
 }
 
+// Arayuz "volt" alanini manyetik deger olarak kullanir (ESP8266 surumunde FGM periyodu idi).
+// Burada: 25 + fark(V) * UI_OLCEK*1000/1000  -> 100 mV fark = 0.035 birim.
 void handleData() {
-  float sm = g_periodUs;
-  float hz = (sm > 0.001f) ? (1000000.0f / sm) : 0.0f;
   int cal = g_btnCal ? 1 : 0; g_btnCal = false;
-  String j = "{\"volt\":" + String(sm, 4) + ",\"raw\":" + String((int)(sm * 1000)) +
-             ",\"hz\":" + String(hz, 0) + ",\"cal\":" + String(cal) + "}";
+  if (!adsOk) { server.send(503, "application/json", "{\"err\":\"ads\"}"); return; }
+  float u = 25.0f + (g_dmv / 1000.0f) * UI_OLCEK;
+  String j = "{\"volt\":" + String(u, 5) + ",\"raw\":" + String((int)lroundf(u * 1000.0f)) +
+             ",\"mv\":" + String((float)g_dmv, 2) + ",\"s1\":" + String((float)g_s1, 4) +
+             ",\"s2\":" + String((float)g_s2, 4) + ",\"cal\":" + String(cal) + "}";
   server.sendHeader("Access-Control-Allow-Origin", "*");
+  server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
 }
 
 void setup() {
   Serial.begin(115200);
-  pinMode(FGM_PIN, INPUT);
-  pinMode(BTN_PIN, INPUT_PULLUP);
-  pinMode(BOOT_PIN, INPUT_PULLUP);
-#ifdef KART_S3
-  SPI.begin(TFT_CLK, -1, TFT_MOSI);
-  display.initR(INITR_BLACKTAB);
-  display.setRotation(1);
-  display.fillScreen(ST77XX_BLACK);
-  pinMode(BUZZER, OUTPUT); digitalWrite(BUZZER, LOW);
-#else
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, HIGH);          // ekran isigi
+  pinMode(BTN_PIN, INPUT_PULLUP);
+  pinMode(BOOT_PIN, INPUT_PULLUP);
+  pinMode(ENC_A, INPUT_PULLUP);
+  pinMode(ENC_B, INPUT_PULLUP);
   hspi.begin(TFT_SCLK, -1, TFT_MOSI, TFT_CS);
   display.init(170, 320);
   display.setRotation(1);              // yatay 320x170
-#endif
   ekranCerceve();
+
+  Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.setClock(400000);
+  adsOk = ads.begin(0x48, &Wire);
+  if (adsOk) { ads.setGain(GAIN_ONE); ads.setDataRate(RATE_ADS1115_860SPS); }
+  Serial.println(adsOk ? "ADS1115 bulundu" : "ADS1115 YOK");
+
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASS);
   WiFi.setSleep(false);
@@ -4282,15 +4223,9 @@ void setup() {
   server.on("/ncsi.txt", handleRoot);
   server.onNotFound(handleRoot);
   server.begin();
-#if CONFIG_FREERTOS_UNICORE
-  xTaskCreate(olcumGorevi, "olcum", 4096, NULL, 1, NULL);
-#else
-  xTaskCreatePinnedToCore(olcumGorevi, "olcum", 4096, NULL, 1, NULL, 1);  // WiFi cekirdek 0'da, olcum 1'de
-#endif
+  xTaskCreatePinnedToCore(olcumGorevi, "olcum", 4096, NULL, 1, NULL, 1);
   Serial.println("Hazir -> http://192.168.4.1");
 }
-
-unsigned long lastPrint = 0;
 
 void loop() {
   dns.processNextRequest();
@@ -4299,20 +4234,17 @@ void loop() {
   static unsigned long lastBtnMs = 0;
   uint8_t b = (digitalRead(BTN_PIN) && digitalRead(BOOT_PIN)) ? 1 : 0;
   if (b == 0 && lastBtn == 1 && millis() - lastBtnMs > 300) {
-    g_btnCal = true; lastBtnMs = millis();
-    g_ref = g_periodUs;                 // cihaz ekraninda da referans al
-#ifdef KART_S3
-    tone(BUZZER, 2400, 60);
-#endif
+    lastBtnMs = millis();
+    g_btnCal = true;                 // telefonda RESET / veri noktasi
+    g_ref = g_dmv; g_refVar = true;  // cihaz ekraninda sifirla
   }
   lastBtn = b;
   static unsigned long lastEkran = 0;
   if (millis() - lastEkran > 200) { lastEkran = millis(); ekranGuncelle(); }
+  static unsigned long lastPrint = 0;
   if (millis() - lastPrint > 500) {
     lastPrint = millis();
-    float p = g_periodUs;
-    Serial.print("Periyot(us): "); Serial.print(p, 4);
-    Serial.print("  Frekans(Hz): "); Serial.println(p > 0.001f ? 1000000.0f / p : 0.0f, 0);
+    Serial.printf("S1=%.4fV S2=%.4fV fark=%.2fmV\n", (float)g_s1, (float)g_s2, (float)g_dmv);
   }
   delay(1);
 }
