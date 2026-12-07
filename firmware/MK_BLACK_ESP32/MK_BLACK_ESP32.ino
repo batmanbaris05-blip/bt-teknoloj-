@@ -5,6 +5,8 @@
    alttaki SURUM/P/tumsek/kararli satiri kaldirildi.
 
    KART : ESP32 Dev Module (1.9" ST7789 170x320 ekranli kart)
+          (ESP32S3 Dev Module secilirse BT S3 karti pinleri otomatik kullanilir:
+           ST7735 CS8 DC9 RST10 MOSI11 SCK12, encoder SW6, buzzer 7, FGM GPIO1)
           Arduino: Tools > Board > "ESP32 Dev Module"
           Partition Scheme: "Minimal SPIFFS (1.9MB APP with OTA)"
    KUTUPHANE: Adafruit GFX Library, Adafruit ST7735 and ST7789 Library
@@ -25,10 +27,28 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include <Fonts/FreeSansBold18pt7b.h>
+#include <Fonts/FreeSansBold12pt7b.h>
 #include "soc/gpio_reg.h"
 
 const char* AP_SSID = "M&K BLACK";
 const char* AP_PASS = "12345678";
+// Kart secimine gore pinler OTOMATIK secilir:
+//   Arduino'da "ESP32S3 Dev Module" secilirse -> BT Technology S3 karti (ST7735 160x128)
+//   "ESP32 Dev Module" secilirse              -> 1.9" ST7789 ekranli ESP32 karti
+#if CONFIG_IDF_TARGET_ESP32S3
+#include <Adafruit_ST7735.h>
+#define KART_S3 1
+#define FGM_PIN   1
+#define BTN_PIN   6
+#define BOOT_PIN  0
+#define BUZZER    7
+#define TFT_CS    8
+#define TFT_DC    9
+#define TFT_RST  10
+#define TFT_MOSI 11
+#define TFT_CLK  12
+Adafruit_ST7735 display = Adafruit_ST7735(&SPI, TFT_CS, TFT_DC, TFT_RST);
+#else
 #define FGM_PIN  27    // FGM-3 kare dalga girisi (3.3V seviyesinde!)
 #define BTN_PIN  26    // encoder butonu = kalibrasyon (referans al)
 #define BOOT_PIN  0    // kartin BOOT tusu = kalibrasyon
@@ -42,6 +62,7 @@ const char* AP_PASS = "12345678";
 #define EH 170
 SPIClass hspi(HSPI);
 Adafruit_ST7789 display = Adafruit_ST7789(&hspi, TFT_CS, TFT_DC, TFT_RST);
+#endif
 
 const uint8_t index_html_gz[] PROGMEM = {
   0x1f,0x8b,0x08,0x00,0x00,0x00,0x00,0x00,0x02,0xff,0xbc,0xbd,0xc9,0x96,0xa3,0x48,
@@ -4135,8 +4156,44 @@ void olcumGorevi(void*) {
   }
 }
 
-// ---------------- CIHAZ EKRANI (320x170) ----------------
 float g_ref = 0;             // butonla alinan referans periyot (us)
+#ifdef KART_S3
+// ---------------- CIHAZ EKRANI ----------------
+void ekranCerceve() {
+  display.fillScreen(ST77XX_BLACK);
+  display.setFont(); display.setTextSize(1);
+  display.setTextColor(0x5DDF); display.setCursor(4, 4); display.print("M&K BLACK");
+  display.setTextColor(0x8410); display.setCursor(100, 4); display.print("FGM-3");
+  display.drawFastHLine(0, 15, 160, 0x2104);
+  display.setTextColor(0x8410); display.setCursor(4, 116); display.print("WiFi: M&K BLACK  192.168.4.1");
+}
+void ekranGuncelle() {
+  float p = g_periodUs;
+  display.setFont(); display.setTextSize(1);
+  display.fillRect(0, 18, 160, 96, ST77XX_BLACK);
+  if (p < 0.001f) {
+    display.setTextColor(0xF800); display.setCursor(30, 56); display.setTextSize(2); display.print("SINYAL YOK");
+    return;
+  }
+  // fark (referans alinmissa)
+  float d = (g_ref > 0) ? (p - g_ref) * 1000.0f : 0;   // ns
+  display.setFont(&FreeSansBold12pt7b); display.setTextColor(ST77XX_WHITE);
+  char b[16]; snprintf(b, sizeof(b), "%+.0f", d);
+  int16_t x1, y1; uint16_t w, h; display.getTextBounds(b, 0, 0, &x1, &y1, &w, &h);
+  display.setCursor((160 - w) / 2, 50); display.print(b);
+  display.setFont(); display.setTextColor(0x8410); display.setCursor(64, 56); display.print(g_ref > 0 ? "ns fark" : "REF YOK");
+  // cubuk: -500..+500 ns
+  int v = constrain((int)(d / 500.0f * 70.0f), -70, 70);
+  display.drawRect(9, 70, 142, 10, 0x4208); display.drawFastVLine(80, 68, 14, 0x8410);
+  if (v > 0) display.fillRect(81, 72, v, 6, 0xFD20); else if (v < 0) display.fillRect(80 + v, 72, -v, 6, 0x5DDF);
+  // periyot ve frekans
+  display.setTextColor(0xC618);
+  display.setCursor(4, 88);  display.print("Periyot: "); display.print(p, 3); display.print(" us");
+  display.setCursor(4, 100); display.print("Frekans: "); display.print(1000000.0f / p, 0); display.print(" Hz");
+}
+
+#else
+// ---------------- CIHAZ EKRANI (320x170) ----------------
 void ekranCerceve() {
   display.fillScreen(ST77XX_BLACK);
   display.setFont(); display.setTextSize(2);
@@ -4172,6 +4229,8 @@ void ekranGuncelle() {
   display.setCursor(190, 122); display.print(1000000.0f / p, 0); display.print(" Hz");
 }
 
+#endif
+
 void handleRoot() {
   server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", "no-cache");
@@ -4190,14 +4249,22 @@ void handleData() {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(TFT_BL, OUTPUT);
-  digitalWrite(TFT_BL, HIGH);          // ekran isigi
   pinMode(FGM_PIN, INPUT);
   pinMode(BTN_PIN, INPUT_PULLUP);
   pinMode(BOOT_PIN, INPUT_PULLUP);
+#ifdef KART_S3
+  SPI.begin(TFT_CLK, -1, TFT_MOSI);
+  display.initR(INITR_BLACKTAB);
+  display.setRotation(1);
+  display.fillScreen(ST77XX_BLACK);
+  pinMode(BUZZER, OUTPUT); digitalWrite(BUZZER, LOW);
+#else
+  pinMode(TFT_BL, OUTPUT);
+  digitalWrite(TFT_BL, HIGH);          // ekran isigi
   hspi.begin(TFT_SCLK, -1, TFT_MOSI, TFT_CS);
   display.init(170, 320);
   display.setRotation(1);              // yatay 320x170
+#endif
   ekranCerceve();
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASS);
@@ -4234,6 +4301,9 @@ void loop() {
   if (b == 0 && lastBtn == 1 && millis() - lastBtnMs > 300) {
     g_btnCal = true; lastBtnMs = millis();
     g_ref = g_periodUs;                 // cihaz ekraninda da referans al
+#ifdef KART_S3
+    tone(BUZZER, 2400, 60);
+#endif
   }
   lastBtn = b;
   static unsigned long lastEkran = 0;
