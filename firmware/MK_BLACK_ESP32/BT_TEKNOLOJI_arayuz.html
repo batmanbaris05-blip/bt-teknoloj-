@@ -1066,7 +1066,8 @@ img{max-width:100%}
   function pollLoop(){
     if(_appVisible){
       fetch('/data',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
-        if(j&&typeof j.volt==='number'){DATA.volt=j.volt;if(typeof j.raw==='number')DATA.raw=j.raw;DATA.derin=(typeof j.derin==='number')?j.derin:null;if(REFC.on)REFC.buf.push(j.volt);DATA.live=true;DATA.t=Date.now();
+        if(j&&typeof j.volt==='number'){DATA.volt=j.volt;if(typeof j.raw==='number')DATA.raw=j.raw;DATA.derin=(typeof j.derin==='number')?j.derin:null;try{var _R=window.REFC;if(_R){if(_R.on)_R.buf.push(j.volt);
+        if(typeof j.refno==='number'){ if(_R.no==null){_R.no=j.refno;} else if(j.refno!==_R.no){ _R.no=j.refno; _R.wait=false; if(window._refApply)window._refApply(j.volt,j.ref!==3); } }}}catch(e){}DATA.live=true;DATA.t=Date.now();
           if(j.cal===1){try{doButtonTake();}catch(e){}}  // fiziksel D6 butonu -> tarama veri noktasi
           // --- ANI SICRAMA FILTRESI: medyan(5) + yumusak alcak gecirgen ---
           DATA.hist.push(j.volt); if(DATA.hist.length>5) DATA.hist.shift();
@@ -1748,10 +1749,18 @@ img{max-width:100%}
 
   function setValMode(m){valMode=(valMode===m)?'none':m;$$('.vchip').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-val')===valMode);});if(valMode==='dep'&&d3.planeDepth==null)d3.planeDepth=MAXDEPTH;drawLive();if($('#view-live3d').classList.contains('active'))draw3D();}
   // REFERANS: 1.5 sn boyunca cihazdan gelen gercek ornekler toplanir, oynuyorsa tekrar denenir.
-  var REFC={on:false,buf:[],tries:0};
+  var REFC=window.REFC=window.REFC||{on:false,buf:[],tries:0,no:null,wait:false};
   function doAutoCal(){
     if(REFC.on)return;
     if(!DATA.live){ _refApply(sampleVolt(),true); return; }      // cihaz yoksa (onizleme) eski davranis
+    if(REFC.no!=null){                                              // yeni cihaz: referansi CIHAZ alir (1.5 sn ortalama + kararlilik),
+      if(REFC.wait)return;                                          // bitince refno degisir ve telefon ayni anda sifirlanir
+      REFC.wait=true;
+      try{fetch('/zero',{cache:'no-store'}).catch(function(){});}catch(e){}
+      try{toast('Referans alınıyor… cihazı sabit tut');}catch(e){}
+      setTimeout(function(){ if(REFC.wait){ REFC.wait=false; try{toast('Cihazdan referans gelmedi, tekrar dene');}catch(e){} } },8000);
+      return;
+    }
     REFC.on=true;REFC.buf=[];REFC.tries++;
     try{fetch('/zero',{cache:'no-store'}).catch(function(){});}catch(e){}   // cihaz da ayni anda ortalama referans alsin
     try{toast('Referans alınıyor… cihazı sabit tut');}catch(e){}
@@ -1770,6 +1779,7 @@ img{max-width:100%}
       _refApply(avg,ok);
     },1500);
   }
+  window._refApply=_refApply;
   function _refApply(avg,ok){
     CAL.baseline=avg;CAL.ready=true;
     if(DATA.raw!=null)CAL.baseRaw=Math.round(avg*1000);
