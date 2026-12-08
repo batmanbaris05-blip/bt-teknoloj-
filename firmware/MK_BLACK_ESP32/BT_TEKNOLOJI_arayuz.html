@@ -444,6 +444,45 @@ img{max-width:100%}
       </div>
     </section>
 
+
+    <!-- KALIBRASYON -->
+    <section class="view" id="view-kalib">
+      <div style="padding:14px 16px 120px;display:flex;flex-direction:column;gap:14px">
+        <div style="font-size:22px;font-weight:800">Kalibrasyon</div>
+        <div class="card" style="padding:16px">
+          <div style="font-weight:800;font-size:16px;margin-bottom:8px">1 · Döndürme kalibrasyonu</div>
+          <ol style="margin:0 0 12px 18px;padding:0;color:var(--fg2,#c9d1d9);font-size:14px;line-height:1.55">
+            <li>Metalden, arabadan, demirden en az 5 m uzak dur. Anahtar, kemer tokası üstünde olmasın.</li>
+            <li>Cihazı tarama yaparken tuttuğun gibi dik tut (kol boyu uzakta).</li>
+            <li><b>BAŞLAT</b>'a bas, 20 sn boyunca kendi etrafında yavaşça dön ve cihazı hafifçe öne-arkaya, sağa-sola eğ.</li>
+            <li>Hareket çubuğu yeşil olmalı. Sonuç kaydedilir, referans kendiliğinden alınır.</li>
+          </ol>
+          <button id="kbBasla" style="width:100%;padding:15px;border-radius:14px;background:#d8232a;color:#fff;font-weight:800;font-size:17px;letter-spacing:.5px">BAŞLAT</button>
+          <div id="kbCalisma" style="display:none;margin-top:14px">
+            <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-weight:800;color:#ffb020">ÇEVİR ve EĞ…</span><span id="kbKalan" style="font-size:40px;font-weight:900">20</span></div>
+            <div style="height:12px;border-radius:6px;background:#222a35;overflow:hidden;margin:6px 0 12px"><div id="kbZaman" style="height:100%;width:0;background:#d8232a"></div></div>
+            <div style="font-size:13px;color:var(--fg3)">Hareket miktarı: <b id="kbAralik">0</b> mV (en az 30)</div>
+            <div style="height:12px;border-radius:6px;background:#222a35;overflow:hidden;margin:6px 0 10px"><div id="kbHareket" style="height:100%;width:0;background:#f0a020"></div></div>
+            <button id="kbIptal" style="width:100%;padding:11px;border-radius:12px;background:#2b323c;color:#fff;font-weight:700">İptal</button>
+          </div>
+          <div id="kbSonuc" style="display:none;margin-top:14px;padding:14px;border-radius:14px;background:#10161e;border:1px solid var(--line)"></div>
+          <div id="kbSimdiki" style="margin-top:10px;font-size:12px;color:var(--fg3)"></div>
+        </div>
+        <div class="card" style="padding:16px">
+          <div style="font-weight:800;font-size:16px;margin-bottom:6px">2 · Hizalama testi (canlı)</div>
+          <div style="color:var(--fg3);font-size:13px;line-height:1.5;margin-bottom:10px">Cihazı yavaşça çevir ve eğ. Aşağıdaki sayı son 4 saniyedeki oynamadır. Alt sensörün açısını/yerini azar azar değiştir, sayıyı en küçüğe indir. <b>6 altı iyi</b>, 20 üstü kötü.</div>
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <div><div id="hzSayi" style="font-size:64px;font-weight:900;line-height:1;color:#777">—</div><div style="font-size:12px;color:var(--fg3)">mV oynama</div></div>
+            <div style="text-align:right"><div style="font-size:12px;color:var(--fg3)">en iyi</div><div id="hzEnIyi" style="font-size:30px;font-weight:900;color:#22e070">—</div></div>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:12px">
+            <button id="hzBasla" style="flex:1;padding:13px;border-radius:12px;background:#0a84ff;color:#fff;font-weight:800">TESTİ BAŞLAT</button>
+            <button id="hzSifir" style="padding:13px 16px;border-radius:12px;background:#2b323c;color:#fff;font-weight:700">Sıfırla</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- MENU -->
     <section class="view" id="view-menu">
       <div class="profile">
@@ -452,6 +491,10 @@ img{max-width:100%}
         <button class="edit" data-toast="Profil düzenleme — demo">Profili Düzenle ›</button>
       </div>
       <div class="menulist">
+        <button class="mi" data-go="kalib">
+          <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg></span>
+          <span class="lbl">Kalibrasyon &amp; Hizalama</span><span class="rt" id="menuKal">›</span>
+        </button>
         <button class="mi" data-go="connect">
           <span class="ic"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M8 16a5 5 0 0 1 8 0"/><circle cx="12" cy="19.5" r="1.1" fill="currentColor" stroke="none"/></svg></span>
           <span class="lbl">Wi-Fi (ESP32)</span><span class="rt" id="menuWifi">Bağlı değil</span>
@@ -628,7 +671,7 @@ img{max-width:100%}
   function toast(msg){toastEl.textContent=msg;toastEl.classList.add('show');clearTimeout(toastT);toastT=setTimeout(function(){toastEl.classList.remove('show')},1900)}
 
   /* ---------- navigation ---------- */
-  var navMap={home:'view-home',scan:'view-scan',modes:'view-modes',files:'view-files',menu:'view-menu',connect:'view-connect',live:'view-live',live3d:'view-live3d',detector:'view-detector',adv3d:'view-adv3d'};
+  var navMap={home:'view-home',scan:'view-scan',modes:'view-modes',files:'view-files',menu:'view-menu',connect:'view-connect',live:'view-live',live3d:'view-live3d',detector:'view-detector',adv3d:'view-adv3d',kalib:'view-kalib'};
   function navTo(name){
     var id=navMap[name]; if(!id) return;
     $$('.view').forEach(function(v){v.classList.toggle('active',v.id===id)});
@@ -656,6 +699,7 @@ img{max-width:100%}
     else if(name==='detector') startDetector();
     else if(name==='home') paintHomeArt();
     else if(name==='adv3d') advEnter();
+    else if(name==='kalib'){ try{window.kalibGir();}catch(e){} }
   }
   document.addEventListener('click',function(e){
     if(e.target.closest('#btBack')||e.target.closest('[data-back]')){goBack();return}
@@ -1075,13 +1119,73 @@ img{max-width:100%}
       if(S17.sound&&(curView==='live'||curView==='detector'))S17.audio(); else if(!S17.sound)S17.audio();
     }catch(e){}
   }
+
+  // ---------- KALIBRASYON & HIZALAMA (telefondan) ----------
+  (function(){
+    var KB={t:null};
+    function q(id){return document.getElementById(id);}
+    function kaliteYaz(rms){
+      if(rms<1)return['HİZALAMA ÇOK İYİ','#22e070'];
+      if(rms<3)return['HİZALAMA İYİ','#9be03c'];
+      if(rms<8)return['HİZALAMA ORTA — sensörleri biraz daha düzelt','#ffb020'];
+      return['HİZALAMA KÖTÜ — sensörler paralel değil','#ff4a3d'];
+    }
+    function goster(s){
+      if(!s)return;
+      q('kbSimdiki').textContent='Kayıtlı: K='+s.K.toFixed(4)+'   B='+(s.B*1000).toFixed(1)+' mV'+(s.iki?'':'   (TEK modda kalibrasyon yapılmaz)');
+      var cal=s.asama===1;
+      q('kbCalisma').style.display=cal?'block':'none';
+      q('kbBasla').style.display=cal?'none':'block';
+      if(cal){
+        var kalan=Math.max(0,Math.ceil(s.kalan/1000));
+        q('kbKalan').textContent=kalan;
+        q('kbZaman').style.width=Math.min(100,100*(s.sure-s.kalan)/s.sure)+'%';
+        q('kbAralik').textContent=Math.round(s.aralik);
+        var hb=q('kbHareket');hb.style.width=Math.min(100,100*s.aralik/(s.minmv*3))+'%';hb.style.background=s.aralik>=s.minmv?'#22e070':'#f0a020';
+      }
+      var r=q('kbSonuc');
+      if(s.asama===2){
+        r.style.display='block';
+        if(s.sonuc===0){var k=kaliteYaz(s.rms);
+          r.innerHTML='<div style="font-size:20px;font-weight:900;color:#22e070;margin-bottom:6px">KAYDEDİLDİ ✓</div>'+
+          '<div style="font-size:14px;line-height:1.7">Hassasiyet oranı K = <b>'+s.yK.toFixed(4)+'</b><br>Sıfır farkı B = <b>'+(s.yB*1000).toFixed(1)+' mV</b><br>Kalan oynama (rms) = <b style="color:'+k[1]+'">'+s.rms.toFixed(2)+' mV</b></div>'+
+          '<div style="margin-top:8px;padding:10px;border-radius:10px;background:'+k[1]+'22;color:'+k[1]+';font-weight:800">'+k[0]+'</div>';
+        } else {
+          var m=s.sonuc===1?('Yeterince çevrilmedi ('+Math.round(s.aralik)+' mV). Daha çok dön ve eğ.'):s.sonuc===2?('Sonuç anormal (K='+s.yK.toFixed(3)+'). Yakında metal olabilir.'):'TEK modda kalibrasyon yapılmaz.';
+          r.innerHTML='<div style="font-size:20px;font-weight:900;color:#ff4a3d;margin-bottom:6px">KAYDEDİLMEDİ</div><div style="font-size:14px">'+m+'</div>';
+        }
+      } else if(s.asama===1) r.style.display='none';
+    }
+    function durumAl(islem){
+      return fetch('/kalib'+(islem?('?islem='+islem):''),{cache:'no-store'}).then(function(x){return x.ok?x.json():null;}).then(function(s){goster(s);return s;}).catch(function(){return null;});
+    }
+    function dongu(){
+      clearTimeout(KB.t);
+      if(curView!=='kalib')return;
+      durumAl().then(function(){KB.t=setTimeout(dongu,300);});
+    }
+    window.kalibGir=function(){ q('kbSonuc').style.display='none'; dongu(); };
+    document.addEventListener('click',function(e){
+      if(e.target.closest('#kbBasla')){ durumAl('basla').then(function(s){ if(s&&!s.iki)toast('TEK modda kalibrasyon yok'); dongu(); }); try{sfx(880,0.08,'sine',0.2);}catch(_e){} }
+      else if(e.target.closest('#kbIptal')){ durumAl('iptal'); }
+      else if(e.target.closest('#hzBasla')){ HZ.on=!HZ.on; HZ.buf=[]; e.target.closest('#hzBasla').textContent=HZ.on?'TESTİ DURDUR':'TESTİ BAŞLAT'; if(!HZ.on){q('hzSayi').textContent='—';q('hzSayi').style.color='#777';} }
+      else if(e.target.closest('#hzSifir')){ HZ.best=null; HZ.buf=[]; q('hzEnIyi').textContent='—'; }
+    });
+    var HZ=window.HZ={on:false,buf:[],best:null,add:function(v){
+      var t=Date.now(); HZ.buf.push([t,v]); while(HZ.buf.length&&t-HZ.buf[0][0]>4000)HZ.buf.shift();
+      if(HZ.buf.length<8||t-HZ.buf[0][0]<3000){q('hzSayi').textContent='…';return;}
+      var a=1e9,b=-1e9; HZ.buf.forEach(function(p){if(p[1]<a)a=p[1];if(p[1]>b)b=p[1];});
+      var o=b-a, el=q('hzSayi'); el.textContent=Math.round(o); el.style.color=o<6?'#22e070':o<20?'#ffc81e':'#ff4a3d';
+      if(HZ.best==null||o<HZ.best){HZ.best=o;q('hzEnIyi').textContent=Math.round(o);}
+    }};
+  })();
   // ESP32'den veri çek (claude.ai'da sandbox engeller -> simülasyona düşer; cihazdan sunulunca gerçek çalışır)
   var _appVisible=true;
-  function _needFastPoll(){return _appVisible&&(curView==='live'||curView==='live3d'||curView==='detector');}
+  function _needFastPoll(){return _appVisible&&(curView==='live'||curView==='live3d'||curView==='detector'||curView==='kalib');}
   function pollLoop(){
     if(_appVisible){
       fetch('/data',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
-        if(j&&typeof j.volt==='number'){DATA.volt=j.volt;if(typeof j.raw==='number')DATA.raw=j.raw;DATA.derin=(typeof j.derin==='number')?j.derin:null;DATA.durus=(typeof j.durus==='number')?j.durus:null;DATA.egim=(typeof j.egim==='number')?j.egim:null;try{var _R=window.REFC;if(_R){if(_R.on)_R.buf.push(j.volt);
+        if(j&&typeof j.volt==='number'){DATA.volt=j.volt;if(typeof j.raw==='number')DATA.raw=j.raw;DATA.derin=(typeof j.derin==='number')?j.derin:null;DATA.durus=(typeof j.durus==='number')?j.durus:null;try{if(window.HZ&&window.HZ.on&&typeof j.mv==='number')window.HZ.add(j.mv);}catch(e){}DATA.egim=(typeof j.egim==='number')?j.egim:null;try{var _R=window.REFC;if(_R){if(_R.on)_R.buf.push(j.volt);
         if(typeof j.refno==='number'){ if(_R.no==null){_R.no=j.refno;} else if(j.refno!==_R.no){ _R.no=j.refno; _R.wait=false; if(window._refApply)window._refApply(j.volt,j.ref!==3); } }}}catch(e){}DATA.live=true;DATA.t=Date.now();
           if(j.cal===1){try{doButtonTake();}catch(e){}}  // fiziksel D6 butonu -> tarama veri noktasi
           // --- ANI SICRAMA FILTRESI: medyan(5) + yumusak alcak gecirgen ---
