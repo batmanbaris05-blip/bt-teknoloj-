@@ -28,8 +28,8 @@ jobs:
           path: out/MK_BLACK_ESP32.ino.bin
       - name: Bin dosyasini dala koy
         run: |
-          cp out/MK_BLACK_ESP32.ino.bin firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v15_ayar.ino.bin
+          cp out/MK_BLACK_ESP32.ino.bin firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v16_tok.ino.bin
           git config user.name github-actions
           git config user.email actions@github.com
-          git add firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v15_ayar.ino.bin
+          git add firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v16_tok.ino.bin
           git commit -m "v10 pil .bin" && git push

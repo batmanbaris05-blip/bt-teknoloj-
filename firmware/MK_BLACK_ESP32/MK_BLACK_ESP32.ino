@@ -66,6 +66,7 @@ const char  CIHAZ_SIFRE[5] = "1212";   // acilis sifresi (4 hane)
 #define BOOT_PIN  0
 
 #define DIV_ORAN 0.6429f         // 10k ust + 18k alt bolucu = 18/28. (10k/15k ise 0.6, bolucu yoksa 1.0)
+#define BUZ_AKTIF 1              // 1 = aktif buzzer (kendi sesi var, sadece ac/kapa). Pasif ise 0 yap
 #define BUZ_PIN 27               // buzzer: + -> GPIO27, - -> GND
 #define TRIG_PIN 32              // veri al tusu: bir bacak GPIO32, diger GND
 #define BAT_PIN 34               // pil: + -> 18K -> 10K -> [GPIO34] -> 10K -> GND
@@ -2479,10 +2480,10 @@ void acilisEkrani() {
   int16_t x1, y1; uint16_t w, h; display.getTextBounds("T E K N O L O J I", 0, 0, &x1, &y1, &w, &h);
   display.setCursor((EW - w) / 2 - x1, 150); display.print("T E K N O L O J I");
   display.setFont();
-  static const int MEL[8] = {1000, 1150, 1320, 1520, 1750, 2000, 2000, 0};   // acilis muzigi (yukselen notalar)
+  static const char* PAT = "11011011000111111000001100000000000000000000000000";   // acilis ritmi: 1=bip 0=ara (60 ms adim)
   for (int i = 0; i <= 200; i += 4) {                                    // 3 sn ilerleme cizgisi
     display.fillRect(60, 160, i, 3, rgb(220, 30, 30));
-    nota(MEL[min(7, (i / 4) / 6)], 60);
+    nota(PAT[i / 4] == '1' ? 2500 : 0, 60);
   }
 }
 
@@ -2528,6 +2529,7 @@ SeritCanvas* cv = nullptr;
 
 void nota(int hz, int ms) {                       // hz=0: sessiz bekle
   if (hz <= 0) { delay(ms); return; }
+  if (BUZ_AKTIF) { if (g_ses <= 0) { delay(ms); return; } digitalWrite(BUZ_PIN, HIGH); delay(ms); digitalWrite(BUZ_PIN, LOW); return; }
   if (g_ses <= 0) { delay(ms); return; }
   static const int ORAN[5] = {0, 8, 20, 50, 100};  // ses seviyesi: acik kalma yuzdesi (pasif buzzerda ses kisilir)
   long per = 1000000L / hz, hi = per * ORAN[g_ses] / 100, lo = per - hi;
@@ -2546,7 +2548,7 @@ Girdi girdiOku() {
   if (!b && basili) { basili = false; if (!uzunYapildi && millis() - basMs > 40) g.kisa = true; }
   g.rot = encAdim();
   if (g.rot || g.kisa || g.uzun) g_uyandirMs = millis();
-  if (g.rot) nota(1500, 8);                        // menu gecis "tik"
+  if (g.rot) nota(1500, BUZ_AKTIF ? 12 : 8);                        // menu gecis "tik"
   if (g.kisa) beep(50); if (g.uzun) beep(150);
   return g;
 }
