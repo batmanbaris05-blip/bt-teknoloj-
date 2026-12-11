@@ -44,6 +44,7 @@
 #include <Preferences.h>
 enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB, M_AYAR };
 int g_ses = 3;      // 0 sessiz .. 4 en yuksek
+int g_pSes = 1;     // pointer sesi: 1 acik, 0 kapali
 int g_buzAkt = 0;   // 0 = pasif buzzer (nota calar), 1 = aktif buzzer (sadece bip)
 int g_isik = 8;     // ekran isigi 1..10
 int g_ayarSatir = 0;
@@ -3217,21 +3218,20 @@ void hucreIsle() {                 // 3D tarama: olcum bittiyse kaydet
 
 void ayarCiz() {
   baslikCiz("AYARLAR", "");
-  const char* ad[3] = {"SES", "EKRAN ISIGI", "BUZZER TIPI"};
+  const char* ad[4] = {"SES", "EKRAN ISIGI", "BUZZER TIPI", "POINTER SESI"};
   int val[2] = {g_ses, g_isik}, mx[2] = {4, 10};
-  for (int r = 0; r < 3; r++) {
-    int y = 32 + r * 41; bool s = (r == g_ayarSatir);
-    display.fillRect(8, y - 1, 304, 40, ST77XX_BLACK);
-    display.drawRoundRect(10, y, 300, 38, 8, s ? rgb(255, 120, 120) : rgb(60, 60, 70));
+  for (int r = 0; r < 4; r++) {
+    int y = 32 + r * 34; bool s = (r == g_ayarSatir);
+    display.fillRect(8, y - 1, 304, 33, ST77XX_BLACK);
+    display.drawRoundRect(10, y, 300, 31, 8, s ? rgb(255, 120, 120) : rgb(60, 60, 70));
     display.setFont(); display.setTextSize(2); display.setTextColor(s ? ST77XX_WHITE : rgb(170, 170, 180));
-    display.setCursor(20, y + 4); display.print(ad[r]);
+    display.setCursor(20, y + 8); display.print(ad[r]);
     if (r < 2) {
-      int n = mx[r], bw = (n == 4) ? 40 : 18;
-      for (int i = 0; i < n; i++) display.fillRect(20 + i * (bw + 4), y + 24, bw, 10, i < val[r] ? rgb(200, 25, 30) : rgb(40, 40, 48));
-      if (r == 0 && g_ses == 0) { display.setTextSize(1); display.setTextColor(rgb(255, 200, 30)); display.setCursor(250, y + 8); display.print("SESSIZ"); }
+      int n = mx[r], bw = (n == 4) ? 30 : 12, st = bw + 3;
+      for (int i = 0; i < n; i++) display.fillRect(170 + i * st, y + 8, bw, 15, i < val[r] ? rgb(200, 25, 30) : rgb(40, 40, 48));
     } else {
-      display.setTextColor(rgb(255, 200, 30)); display.setCursor(190, y + 4); display.print(g_buzAkt ? "AKTIF" : "PASIF");
-      display.setTextSize(1); display.setTextColor(rgb(110, 110, 120)); display.setCursor(20, y + 25); display.print(g_buzAkt ? "sadece bip ritmi" : "nota calar (melodi)");
+      display.setTextColor(rgb(255, 200, 30)); display.setCursor(232, y + 8);
+      if (r == 2) display.print(g_buzAkt ? "AKTIF" : "PASIF"); else display.print(g_pSes ? "ACIK" : "KAPALI");
     }
   }
 }
@@ -3308,10 +3308,11 @@ void girdiIsle(const Girdi& g) {
       break;
     case M_AYAR:
       if (g.uzun) { modaGir(M_MENU); break; }
-      if (g.kisa) { g_ayarSatir = (g_ayarSatir + 1) % 3; ayarCiz(); }
+      if (g.kisa) { g_ayarSatir = (g_ayarSatir + 1) % 4; ayarCiz(); }
       if (g.rot) {
         int d = g.rot > 0 ? 1 : -1;
         if (g_ayarSatir == 0) { g_ses = constrain(g_ses + d, 0, 4); prefs.putInt("ses", g_ses); beep(60); }
+        else if (g_ayarSatir == 3) { g_pSes = 1 - g_pSes; prefs.putInt("psoz", g_pSes); beep(60); }
         else if (g_ayarSatir == 2) { g_buzAkt = 1 - g_buzAkt; prefs.putInt("buzakt", g_buzAkt); beep(120); }
         else { g_isik = constrain(g_isik + d, 1, 10); prefs.putInt("isik", g_isik); ledcWrite(TFT_BL, g_isik * 25 + 5); }
         ayarCiz();
@@ -3403,7 +3404,7 @@ void wifiBaslat() {
 void setup() {
   Serial.begin(115200);
   prefs.begin("btteknoloji", false);
-  g_ses = constrain(prefs.getInt("ses", 3), 0, 4); g_isik = constrain(prefs.getInt("isik", 8), 1, 10); g_buzAkt = prefs.getInt("buzakt", 0) ? 1 : 0;
+  g_ses = constrain(prefs.getInt("ses", 3), 0, 4); g_isik = constrain(prefs.getInt("isik", 8), 1, 10); g_buzAkt = prefs.getInt("buzakt", 0) ? 1 : 0; g_pSes = prefs.getInt("psoz", 1) ? 1 : 0;
   ledcAttach(TFT_BL, 5000, 8);
   ledcWrite(TFT_BL, g_isik * 25 + 5);   // ekran isigi (PWM)
   pinMode(BTN_PIN, INPUT_PULLUP);
@@ -3450,6 +3451,19 @@ void loop() {
   }
   kalibIsle();
   hucreIsle();
+  if (g_mod == M_POINTER && g_pSes && g_refVar && g_refDurum != 1) {     // pointer sesi: + metal (tek bip), - bosluk (cift bip / alcak ses)
+    static unsigned long sonPS = 0;
+    int pc = sinyalYuzde();
+    if (abs(pc) >= 12) {
+      unsigned long aralik = 600 - (unsigned long)(min(abs(pc), 99) - 12) * 480 / 87;
+      if (millis() - sonPS > aralik) {
+        sonPS = millis();
+        if (pc > 0) nota(g_buzAkt ? 2500 : 2400, 35);
+        else if (g_buzAkt) { nota(2500, 25); delay(45); nota(2500, 25); }
+        else nota(800, 70);
+      }
+    }
+  }
   if (g_mod == M_KALIB && (kalAsama == 1 || kalAsama == 3)) g_uyandirMs = millis();   // ekran kapanmasin
   // --- telefon baglaninca ekran kapanir, ayrilinca acilir ---
   static unsigned long lastSta = 0;
