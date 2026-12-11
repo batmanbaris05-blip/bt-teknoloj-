@@ -3140,10 +3140,10 @@ void hucreIsle() {                 // 3D tarama: olcum bittiyse kaydet
 
 void ayarCiz() {
   baslikCiz("AYARLAR", "");
-  const char* ad[4] = {"SES", "EKRAN ISIGI", "BUZZER TIPI", "POINTER SESI"};
+  const char* ad[3] = {"SES", "EKRAN ISIGI", "POINTER SESI"};
   int val[2] = {g_ses, g_isik}, mx[2] = {4, 10};
-  for (int r = 0; r < 4; r++) {
-    int y = 32 + r * 34; bool s = (r == g_ayarSatir);
+  for (int r = 0; r < 3; r++) {
+    int y = 36 + r * 40; bool s = (r == g_ayarSatir);
     display.fillRect(8, y - 1, 304, 33, ST77XX_BLACK);
     display.drawRoundRect(10, y, 300, 31, 8, s ? rgb(255, 120, 120) : rgb(60, 60, 70));
     display.setFont(); display.setTextSize(2); display.setTextColor(s ? ST77XX_WHITE : rgb(170, 170, 180));
@@ -3153,7 +3153,7 @@ void ayarCiz() {
       for (int i = 0; i < n; i++) display.fillRect(170 + i * st, y + 8, bw, 15, i < val[r] ? rgb(200, 25, 30) : rgb(40, 40, 48));
     } else {
       display.setTextColor(rgb(255, 200, 30)); display.setCursor(232, y + 8);
-      if (r == 2) display.print(g_buzAkt ? "AKTIF" : "PASIF"); else display.print(g_pSes ? "ACIK" : "KAPALI");
+      display.print(g_pSes ? "ACIK" : "KAPALI");
     }
   }
 }
@@ -3230,12 +3230,11 @@ void girdiIsle(const Girdi& g) {
       break;
     case M_AYAR:
       if (g.uzun) { modaGir(M_MENU); break; }
-      if (g.kisa) { g_ayarSatir = (g_ayarSatir + 1) % 4; ayarCiz(); }
+      if (g.kisa) { g_ayarSatir = (g_ayarSatir + 1) % 3; ayarCiz(); }
       if (g.rot) {
         int d = g.rot > 0 ? 1 : -1;
         if (g_ayarSatir == 0) { g_ses = constrain(g_ses + d, 0, 4); prefs.putInt("ses", g_ses); beep(60); }
-        else if (g_ayarSatir == 3) { g_pSes = 1 - g_pSes; prefs.putInt("psoz", g_pSes); beep(60); }
-        else if (g_ayarSatir == 2) { g_buzAkt = 1 - g_buzAkt; prefs.putInt("buzakt", g_buzAkt); beep(120); }
+        else if (g_ayarSatir == 2) { g_pSes = 1 - g_pSes; prefs.putInt("psoz", g_pSes); beep(60); }
         else { g_isik = constrain(g_isik + d, 1, 10); prefs.putInt("isik", g_isik); ledcWrite(TFT_BL, g_isik * 25 + 5); }
         ayarCiz();
       }
@@ -3326,7 +3325,7 @@ void wifiBaslat() {
 void setup() {
   Serial.begin(115200);
   prefs.begin("btteknoloji", false);
-  g_ses = constrain(prefs.getInt("ses", 3), 0, 4); g_isik = constrain(prefs.getInt("isik", 8), 1, 10); g_buzAkt = prefs.getInt("buzakt", 0) ? 1 : 0; g_pSes = prefs.getInt("psoz", 1) ? 1 : 0;
+  g_ses = constrain(prefs.getInt("ses", 3), 0, 4); g_isik = constrain(prefs.getInt("isik", 8), 1, 10); g_buzAkt = 0;   // her zaman pasif buzzer g_pSes = prefs.getInt("psoz", 1) ? 1 : 0;
   ledcAttach(TFT_BL, 5000, 8);
   ledcWrite(TFT_BL, g_isik * 25 + 5);   // ekran isigi (PWM)
   pinMode(BTN_PIN, INPUT_PULLUP);
