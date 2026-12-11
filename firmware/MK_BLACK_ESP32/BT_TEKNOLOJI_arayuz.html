@@ -351,6 +351,7 @@ img{max-width:100%}
   <!-- TOP STATUS BAR -->
   <div class="topbar">
     <div class="brandmark">BT&nbsp;TEKNOLOJİ</div>
+    <div id="batBox" style="margin-left:auto;display:flex;align-items:center;gap:5px;font:700 12px sans-serif;color:#9aa"><span style="position:relative;display:inline-block;width:26px;height:12px;border:2px solid #cfd;border-radius:3px"><i id="batFill" style="position:absolute;left:1px;top:1px;bottom:1px;width:0;background:#28e65a"></i></span><span id="batTxt">--%</span></div>
   </div>
 
   <div class="screen" id="screen">
@@ -485,11 +486,6 @@ img{max-width:100%}
 
     <!-- MENU -->
     <section class="view" id="view-menu">
-      <div class="profile">
-        <div class="pn">Barış</div>
-        <div class="pe">batmanbaris05@gmail.com</div>
-        <button class="edit" data-toast="Profil düzenleme — demo">Profili Düzenle ›</button>
-      </div>
       <div class="menulist">
         <button class="mi" data-go="kalib">
           <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg></span>
@@ -1185,6 +1181,7 @@ img{max-width:100%}
   function pollLoop(){
     if(_appVisible){
       fetch('/data',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+        if(j&&typeof j.pil==='number'){var _p=j.pil,_f=document.getElementById('batFill'),_t=document.getElementById('batTxt');if(_f){_f.style.width=(_p*0.2)+'px';_f.style.background=_p>30?'#28e65a':_p>15?'#ffc81e':'#ff3228';_t.textContent=_p+'%';}}
         if(j&&typeof j.volt==='number'){DATA.volt=j.volt;if(typeof j.raw==='number')DATA.raw=j.raw;DATA.derin=(typeof j.derin==='number')?j.derin:null;DATA.durus=(typeof j.durus==='number')?j.durus:null;try{if(window.HZ&&window.HZ.on&&typeof j.mv==='number')window.HZ.add(j.mv);}catch(e){}DATA.egim=(typeof j.egim==='number')?j.egim:null;try{var _R=window.REFC;if(_R){if(_R.on)_R.buf.push(j.volt);
         if(typeof j.refno==='number'){ if(_R.no==null){_R.no=j.refno;} else if(j.refno!==_R.no){ _R.no=j.refno; _R.wait=false; if(window._refApply)window._refApply(j.volt,j.ref!==3); } }}}catch(e){}DATA.live=true;DATA.t=Date.now();
           if(j.cal===1){try{doButtonTake();}catch(e){}}  // fiziksel D6 butonu -> tarama veri noktasi
