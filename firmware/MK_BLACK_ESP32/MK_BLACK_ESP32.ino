@@ -2661,12 +2661,7 @@ void pointerCiz() {
   int16_t bx, by; uint16_t bw, bh; g.getTextBounds(b, 0, 0, &bx, &by, &bw, &bh);
   g.setCursor(cx - bw / 2 - bx, 84); g.print(b);
   g.setFont(); g.setTextSize(1);
-  g.setCursor(118, 96); derinlikYaz(g, 118, 96);
-  g.setTextColor(0x8410); g.setCursor(8, 118);
-  g.print(farkMv(), 1); g.print(" mV");
-  if (!g_refVar) { g.setTextColor(0xFD20); g.setCursor(196, 118); g.print("REFERANS: bas"); }
-  else if (g_refDurum == 3) { g.setTextColor(0xFD20); g.setCursor(214, 118); g.print("ref oynadi!"); }
-  else if (millis() - g_refMs > REF_ESKI_DK * 60000UL) { g.setTextColor(0xFD20); g.setCursor(184, 118); g.print("yeniden REFERANS"); }
+  // referans/derinlik/mV yazilari kaldirildi (sade ekran)
   cvGonder();
 }
 
@@ -3078,7 +3073,7 @@ void setup() {
   pinMode(BTN_PIN, INPUT_PULLUP);
   pinMode(BOOT_PIN, INPUT_PULLUP);
   pinMode(TRIG_PIN, INPUT_PULLUP);
-  pinMode(BUZ_PIN, OUTPUT); digitalWrite(BUZ_PIN, LOW);
+  pinMode(BUZ_PIN, OUTPUT); digitalWrite(BUZ_PIN, LOW); beep(200);   // acilista 1 bip: buzzer testi
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(ENC_A), encISR, CHANGE);
