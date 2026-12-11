@@ -2476,9 +2476,10 @@ void acilisEkrani() {
   int16_t x1, y1; uint16_t w, h; display.getTextBounds("T E K N O L O J I", 0, 0, &x1, &y1, &w, &h);
   display.setCursor((EW - w) / 2 - x1, 150); display.print("T E K N O L O J I");
   display.setFont();
+  static const int MEL[8] = {1000, 1150, 1320, 1520, 1750, 2000, 2000, 0};   // acilis muzigi (yukselen notalar)
   for (int i = 0; i <= 200; i += 4) {                                    // 3 sn ilerleme cizgisi
     display.fillRect(60, 160, i, 3, rgb(220, 30, 30));
-    delay(60);
+    nota(MEL[min(7, (i / 4) / 6)], 60);
   }
 }
 
@@ -2522,6 +2523,11 @@ class SeritCanvas : public GFXcanvas16 {
 };
 SeritCanvas* cv = nullptr;
 
+void nota(int hz, int ms) {                       // hz=0: sessiz bekle
+  if (hz <= 0) { delay(ms); return; }
+  long yarim = 500000L / hz;
+  for (unsigned long t = millis(); millis() - t < (unsigned long)ms; ) { digitalWrite(BUZ_PIN, HIGH); delayMicroseconds(yarim); digitalWrite(BUZ_PIN, LOW); delayMicroseconds(yarim); }
+}
 void beep(int ms) {                               // aktif ya da pasif buzzer
   for (long t = millis(); millis() - t < ms; ) { digitalWrite(BUZ_PIN, HIGH); delayMicroseconds(200); digitalWrite(BUZ_PIN, LOW); delayMicroseconds(200); }
 }
@@ -2537,6 +2543,7 @@ Girdi girdiOku() {
   if (!b && basili) { basili = false; if (!uzunYapildi && millis() - basMs > 40) g.kisa = true; }
   g.rot = encAdim();
   if (g.rot || g.kisa || g.uzun) g_uyandirMs = millis();
+  if (g.rot) nota(1500, 8);                        // menu gecis "tik"
   if (g.kisa) beep(50); if (g.uzun) beep(150);
   return g;
 }
@@ -3073,7 +3080,7 @@ void setup() {
   pinMode(BTN_PIN, INPUT_PULLUP);
   pinMode(BOOT_PIN, INPUT_PULLUP);
   pinMode(TRIG_PIN, INPUT_PULLUP);
-  pinMode(BUZ_PIN, OUTPUT); digitalWrite(BUZ_PIN, LOW); beep(200);   // acilista 1 bip: buzzer testi
+  pinMode(BUZ_PIN, OUTPUT); digitalWrite(BUZ_PIN, LOW);
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(ENC_A), encISR, CHANGE);
