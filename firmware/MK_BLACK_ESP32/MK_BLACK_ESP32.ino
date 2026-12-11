@@ -63,6 +63,8 @@ const char  CIHAZ_SIFRE[5] = "1212";   // acilis sifresi (4 hane)
 #define BOOT_PIN  0
 
 #define DIV_ORAN 0.6429f         // 10k ust + 18k alt bolucu = 18/28. (10k/15k ise 0.6, bolucu yoksa 1.0)
+#define BUZ_PIN 27               // buzzer: + -> GPIO27, - -> GND
+#define TRIG_PIN 32              // veri al tusu: bir bacak GPIO32, diger GND
 #define BAT_PIN 34               // pil: + -> 18K -> 10K -> [GPIO34] -> 10K -> GND
 #define BAT_ORAN (10.0f / 38.0f)
 #define UI_OLCEK 0.35f           // KAZANC x1'de 100 mV = telefonda tam sapma
@@ -2520,18 +2522,22 @@ class SeritCanvas : public GFXcanvas16 {
 };
 SeritCanvas* cv = nullptr;
 
+void beep(int ms) {                               // aktif ya da pasif buzzer
+  for (long t = millis(); millis() - t < ms; ) { digitalWrite(BUZ_PIN, HIGH); delayMicroseconds(200); digitalWrite(BUZ_PIN, LOW); delayMicroseconds(200); }
+}
 // ---- giris: cevirme / kisa basma / uzun basma ----
 
 Girdi girdiOku() {
   static bool basili = false, uzunYapildi = false;
   static unsigned long basMs = 0;
   Girdi g = {0, false, false};
-  bool b = !(digitalRead(BTN_PIN) && digitalRead(BOOT_PIN));
+  bool b = !(digitalRead(BTN_PIN) && digitalRead(BOOT_PIN) && digitalRead(TRIG_PIN));
   if (b && !basili) { basili = true; uzunYapildi = false; basMs = millis(); }
   if (b && basili && !uzunYapildi && millis() - basMs > 1200) { uzunYapildi = true; g.uzun = true; }
   if (!b && basili) { basili = false; if (!uzunYapildi && millis() - basMs > 40) g.kisa = true; }
   g.rot = encAdim();
   if (g.rot || g.kisa || g.uzun) g_uyandirMs = millis();
+  if (g.kisa) beep(50); if (g.uzun) beep(150);
   return g;
 }
 void arkaPlanIsleri() { if (g_wifiAktif) { dns.processNextRequest(); server.handleClient(); } }
@@ -3071,6 +3077,8 @@ void setup() {
   digitalWrite(TFT_BL, HIGH);          // ekran isigi
   pinMode(BTN_PIN, INPUT_PULLUP);
   pinMode(BOOT_PIN, INPUT_PULLUP);
+  pinMode(TRIG_PIN, INPUT_PULLUP);
+  pinMode(BUZ_PIN, OUTPUT); digitalWrite(BUZ_PIN, LOW);
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(ENC_A), encISR, CHANGE);
