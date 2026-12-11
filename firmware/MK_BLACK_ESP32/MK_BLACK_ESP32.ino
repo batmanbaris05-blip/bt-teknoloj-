@@ -42,7 +42,10 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Preferences.h>
-enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB };
+enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB, M_AYAR };
+int g_ses = 3;      // 0 sessiz .. 4 en yuksek
+int g_isik = 8;     // ekran isigi 1..10
+int g_ayarSatir = 0;
 struct Girdi { int rot; bool kisa; bool uzun; };
 
 const char* AP_SSID = "BT TEKNOLOJI";
@@ -2491,8 +2494,8 @@ void acilisEkrani() {
 // (tip tanimi dosya basina tasindi)
 Mod g_mod = M_MENU;
 int g_menuSec = 0;
-#define MENU_N 5
-const char* MENU_YAZI[MENU_N] = {"POINTER", "3D TARAMA", "KALIBRASYON", "SIFRE DEGISTIR", "KAZANC"};
+#define MENU_N 6
+const char* MENU_YAZI[MENU_N] = {"POINTER", "3D TARAMA", "KALIBRASYON", "SIFRE DEGISTIR", "KAZANC", "AYARLAR"};
 char g_pin[5] = "1212";
 bool g_wifiAktif = false;
 bool g_ekranAcik = true;
@@ -2525,12 +2528,12 @@ SeritCanvas* cv = nullptr;
 
 void nota(int hz, int ms) {                       // hz=0: sessiz bekle
   if (hz <= 0) { delay(ms); return; }
-  long yarim = 500000L / hz;
-  for (unsigned long t = millis(); millis() - t < (unsigned long)ms; ) { digitalWrite(BUZ_PIN, HIGH); delayMicroseconds(yarim); digitalWrite(BUZ_PIN, LOW); delayMicroseconds(yarim); }
+  if (g_ses <= 0) { delay(ms); return; }
+  static const int ORAN[5] = {0, 8, 20, 50, 100};  // ses seviyesi: acik kalma yuzdesi (pasif buzzerda ses kisilir)
+  long per = 1000000L / hz, hi = per * ORAN[g_ses] / 100, lo = per - hi;
+  for (unsigned long t = millis(); millis() - t < (unsigned long)ms; ) { digitalWrite(BUZ_PIN, HIGH); delayMicroseconds(hi); digitalWrite(BUZ_PIN, LOW); delayMicroseconds(lo); }
 }
-void beep(int ms) {                               // aktif ya da pasif buzzer
-  for (long t = millis(); millis() - t < ms; ) { digitalWrite(BUZ_PIN, HIGH); delayMicroseconds(200); digitalWrite(BUZ_PIN, LOW); delayMicroseconds(200); }
-}
+void beep(int ms) { nota(2500, ms); }
 // ---- giris: cevirme / kisa basma / uzun basma ----
 
 Girdi girdiOku() {
@@ -2624,13 +2627,13 @@ void durusCiz(GFXcanvas16& g, int x, int y, bool yazi) {
 void menuCiz() {
   baslikCiz("MENU", "Cevir: sec   Bas: gir");
   for (int i = 0; i < MENU_N; i++) {
-    int y = 31 + i * 25;
+    int y = 30 + i * 23;
     bool s = (i == g_menuSec);
-    if (s) { display.fillRoundRect(20, y, 280, 23, 7, rgb(200, 25, 30)); display.drawRoundRect(20, y, 280, 23, 7, rgb(255, 120, 120)); }
-    else display.drawRoundRect(20, y, 280, 23, 7, rgb(60, 60, 70));
+    if (s) { display.fillRoundRect(20, y, 280, 21, 7, rgb(200, 25, 30)); display.drawRoundRect(20, y, 280, 21, 7, rgb(255, 120, 120)); }
+    else display.drawRoundRect(20, y, 280, 21, 7, rgb(60, 60, 70));
     display.setTextSize(2); display.setTextColor(s ? ST77XX_WHITE : rgb(170, 170, 180));
-    display.setCursor(36, y + 4); display.print(MENU_YAZI[i]);
-    display.setCursor(276, y + 4); display.print(">");
+    display.setCursor(36, y + 3); display.print(MENU_YAZI[i]);
+    display.setCursor(276, y + 3); display.print(">");
   }
 }
 
@@ -2921,12 +2924,27 @@ void hucreIsle() {                 // 3D tarama: olcum bittiyse kaydet
   } else if (g_hucreDurum == 3) { g_hucreDurum = 0; hUyariMs = millis(); }
 }
 
+void ayarCiz() {
+  baslikCiz("AYARLAR", "");
+  const char* ad[2] = {"SES", "EKRAN ISIGI"};
+  int val[2] = {g_ses, g_isik}, mx[2] = {4, 10};
+  for (int r = 0; r < 2; r++) {
+    int y = 40 + r * 55; bool s = (r == g_ayarSatir);
+    display.drawRoundRect(10, y, 300, 48, 8, s ? rgb(255, 120, 120) : rgb(60, 60, 70));
+    display.setFont(); display.setTextSize(2); display.setTextColor(s ? ST77XX_WHITE : rgb(170, 170, 180));
+    display.setCursor(22, y + 6); display.print(ad[r]);
+    int n = mx[r], bw = (n == 4) ? 40 : 18;
+    for (int i = 0; i < n; i++) display.fillRect(22 + i * (bw + 4), y + 28, bw, 12, i < val[r] ? rgb(200, 25, 30) : rgb(40, 40, 48));
+    if (r == 0 && g_ses == 0) { display.setTextSize(1); display.setTextColor(rgb(255, 200, 30)); display.setCursor(250, y + 10); display.print("SESSIZ"); }
+  }
+}
 void modaGir(Mod m) {
   g_mod = m;
   g_kaymaTakip = (m == M_POINTER);
   if (!g_ekranAcik) return;
   switch (m) {
     case M_MENU:    menuCiz(); break;
+    case M_AYAR:    ayarCiz(); break;
     case M_POINTER: baslikCiz("POINTER", "Bas: REFERANS   Cevir: kazanc   Uzun: MENU"); break;
     case M_TARAMA:  baslikCiz("3D TARAMA", "Bas: nokta al   Uzun: MENU"); break;
     case M_KAZANC:  baslikCiz("KAZANC", "Uzun bas: MENU"); break;
@@ -2936,16 +2954,16 @@ void modaGir(Mod m) {
 }
 void ekranAc() {
   if (g_ekranAcik) return;
-  digitalWrite(TFT_BL, HIGH); display.enableSleep(false); delay(5);
+  ledcWrite(TFT_BL, g_isik * 25 + 5); display.enableSleep(false); delay(5);
   g_ekranAcik = true; modaGir(g_mod);
 }
 void ekranKapat() {
   if (!g_ekranAcik) return;
   display.fillScreen(ST77XX_BLACK); display.enableSleep(true);
-  digitalWrite(TFT_BL, LOW); g_ekranAcik = false;
+  ledcWrite(TFT_BL, 0); g_ekranAcik = false;
 }
 void ekranGuncelle() {
-  if (!cv || g_mod == M_MENU || g_mod == M_SIFRE) return;
+  if (!cv || g_mod == M_MENU || g_mod == M_SIFRE || g_mod == M_AYAR) return;
   for (int16_t o = 0; o < CV_H; o += cv->sh) {
     cv->ofs = o;
     if (g_mod == M_POINTER) pointerCiz();
@@ -2973,7 +2991,8 @@ void girdiIsle(const Girdi& g) {
         else if (g_menuSec == 1) modaGir(M_TARAMA);
         else if (g_menuSec == 2) { kalAsama = 0; modaGir(M_KALIB); }
         else if (g_menuSec == 3) { sifreDegistir(); modaGir(M_MENU); }
-        else modaGir(M_KAZANC);
+        else if (g_menuSec == 4) modaGir(M_KAZANC);
+        else { g_ayarSatir = 0; modaGir(M_AYAR); }
       }
       break;
     case M_POINTER:
@@ -2988,6 +3007,16 @@ void girdiIsle(const Girdi& g) {
         else if (g_refDurum == 1 || g_hucreDurum == 1) { }          // olcum suruyor: bekle
         else if (!g_refVar) referansAl();                            // once referans, nokta alinmaz
         else { g_hucreIstek = true; g_hucreDurum = 1; }               // 0.6 sn ortalama olcum
+      }
+      break;
+    case M_AYAR:
+      if (g.uzun) { modaGir(M_MENU); break; }
+      if (g.kisa) { g_ayarSatir = 1 - g_ayarSatir; ayarCiz(); }
+      if (g.rot) {
+        int d = g.rot > 0 ? 1 : -1;
+        if (g_ayarSatir == 0) { g_ses = constrain(g_ses + d, 0, 4); prefs.putInt("ses", g_ses); beep(60); }
+        else { g_isik = constrain(g_isik + d, 1, 10); prefs.putInt("isik", g_isik); ledcWrite(TFT_BL, g_isik * 25 + 5); }
+        ayarCiz();
       }
       break;
     case M_KAZANC:
@@ -3075,8 +3104,10 @@ void wifiBaslat() {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(TFT_BL, OUTPUT);
-  digitalWrite(TFT_BL, HIGH);          // ekran isigi
+  prefs.begin("btteknoloji", false);
+  g_ses = constrain(prefs.getInt("ses", 3), 0, 4); g_isik = constrain(prefs.getInt("isik", 8), 1, 10);
+  ledcAttach(TFT_BL, 5000, 8);
+  ledcWrite(TFT_BL, g_isik * 25 + 5);   // ekran isigi (PWM)
   pinMode(BTN_PIN, INPUT_PULLUP);
   pinMode(BOOT_PIN, INPUT_PULLUP);
   pinMode(TRIG_PIN, INPUT_PULLUP);
@@ -3085,7 +3116,6 @@ void setup() {
   pinMode(ENC_B, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(ENC_A), encISR, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ENC_B), encISR, CHANGE);
-  prefs.begin("btteknoloji", false);
   g_kaz = constrain(prefs.getInt("kaz", 4), 0, NKAZ - 1);
   g_iki = prefs.getBool("iki", true);
   g_kalK = prefs.getFloat("kalK", 1.0f); g_kalB = prefs.getFloat("kalB", 0.0f);
