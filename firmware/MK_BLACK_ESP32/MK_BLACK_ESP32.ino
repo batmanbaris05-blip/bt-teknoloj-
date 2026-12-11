@@ -2583,7 +2583,7 @@ void baslikCiz(const char* baslik, const char* ipucu) {
   display.drawFastHLine(0, 26, EW, 0x2104);
   pilCiz();
   display.setTextColor(rgb(110, 110, 120));
-  display.setCursor((EW - strlen(ipucu) * 6) / 2, 160); display.print(ipucu);
+  (void)ipucu;   // alt kucuk ipucu yazisi kaldirildi
 }
 void cvGonder() {}                 // gonderme ekranGuncelle'de serit serit yapilir
 float farkMv() { return g_dmv - (g_refVar ? (float)g_ref : 0); }
