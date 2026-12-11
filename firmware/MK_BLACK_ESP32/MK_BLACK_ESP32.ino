@@ -42,6 +42,8 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Preferences.h>
+enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB };
+struct Girdi { int rot; bool kisa; bool uzun; };
 
 const char* AP_SSID = "BT TEKNOLOJI";
 const char* AP_PASS = "12345678";
@@ -2483,7 +2485,7 @@ void acilisEkrani() {
 //   Menu: POINTER / 3D TARAMA / SIFRE DEGISTIR / KAZANC
 //   Encoder cevir = sec, kisa bas = gir.  Her ekranda UZUN BAS = MENUYE DON.
 // =====================================================================
-enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB };
+// (tip tanimi dosya basina tasindi)
 Mod g_mod = M_MENU;
 int g_menuSec = 0;
 #define MENU_N 5
@@ -2519,7 +2521,7 @@ class SeritCanvas : public GFXcanvas16 {
 SeritCanvas* cv = nullptr;
 
 // ---- giris: cevirme / kisa basma / uzun basma ----
-struct Girdi { int rot; bool kisa; bool uzun; };
+
 Girdi girdiOku() {
   static bool basili = false, uzunYapildi = false;
   static unsigned long basMs = 0;
