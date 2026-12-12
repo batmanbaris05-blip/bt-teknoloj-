@@ -78,7 +78,7 @@ const char  CIHAZ_SIFRE[5] = "1212";   // acilis sifresi (4 hane)
 #define UI_OLCEK 0.35f           // KAZANC x1'de 100 mV = telefonda tam sapma
 #define BAR_MV 100.0f
 #define SENSOR_ARALIK_CM 25.0f   // iki sensor arasi dikey mesafe
-#define YERDEN_CM 15.0f          // alttaki sensorun yerden yuksekligi (tarama yuksekligi)
+#define YERDEN_CM 10.0f          // alttaki sensorun yerden yuksekligi (tarama yuksekligi)
 #define DERIN_ESIK_MV 3.0f
 #define EKRAN_OTOMATIK_KAPAT 1
 #define REF_KARARLI_MV 1.5f      // referans alinirken izin verilen oynama (mV, std)
