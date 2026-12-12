@@ -27,7 +27,7 @@
                     1.5 sn basili tut = GRADYO <-> TEK sensor
      BOOT tusu    : GPIO0 = encoder butonu ile ayni
    Telefon baglaninca cihaz ekrani kapanir (pil). Butona basinca 8 sn acilir.
-   DERINLIK: sensorler ust uste SENSOR_ARALIK_CM (20 cm) arayla olmali.
+   DERINLIK: sensorler ust uste SENSOR_ARALIK_CM (25 cm) arayla olmali.
    ===================================================================== */
 #include <WiFi.h>
 #include <WebServer.h>
@@ -77,8 +77,8 @@ const char  CIHAZ_SIFRE[5] = "1212";   // acilis sifresi (4 hane)
 #define BAT_ORAN (10.0f / 38.0f)
 #define UI_OLCEK 0.35f           // KAZANC x1'de 100 mV = telefonda tam sapma
 #define BAR_MV 100.0f
-#define SENSOR_ARALIK_CM 20.0f   // iki sensor arasi dikey mesafe
-#define YERDEN_CM 0.0f           // alttaki sensorun yerden yuksekligi
+#define SENSOR_ARALIK_CM 25.0f   // iki sensor arasi dikey mesafe
+#define YERDEN_CM 15.0f          // alttaki sensorun yerden yuksekligi (tarama yuksekligi)
 #define DERIN_ESIK_MV 3.0f
 #define EKRAN_OTOMATIK_KAPAT 1
 #define REF_KARARLI_MV 1.5f      // referans alinirken izin verilen oynama (mV, std)
@@ -2888,7 +2888,13 @@ void pointerCiz() {
   int16_t bx, by; uint16_t bw, bh; g.getTextBounds(b, 0, 0, &bx, &by, &bw, &bh);
   g.setCursor(cx - bw / 2 - bx, 84); g.print(b);
   g.setFont(); g.setTextSize(1);
-  // referans/derinlik/mV yazilari kaldirildi (sade ekran)
+  // sadece gecerli derinlik varsa goster (sade ekran)
+  if (g_iki && g_refVar) {
+    float dz = g_derin; char db[16] = "";
+    if (dz >= 0) { if (dz < 100) snprintf(db, sizeof(db), "~%d cm", (int)(dz + 0.5f)); else snprintf(db, sizeof(db), "~%.1f m", dz / 100.0f); }
+    else if (dz == -2) snprintf(db, sizeof(db), "YUZEYDE");
+    if (db[0]) { g.setTextSize(2); g.setTextColor(0x07FF); g.setCursor(cx - (int)strlen(db) * 6, 94); g.print(db); g.setTextSize(1); }
+  }
   cvGonder();
 }
 
