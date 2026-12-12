@@ -42,6 +42,9 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Preferences.h>
+#ifndef SADECE_HIZALAMA
+#define SADECE_HIZALAMA 0       // 1 = sadece sensor hizalama programi
+#endif
 enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB, M_AYAR };
 int g_ses = 3;      // 0 sessiz .. 4 en yuksek
 int g_pSes = 1;     // pointer sesi: 1 acik, 0 kapali
@@ -3034,8 +3037,17 @@ int kalAsama = 0;                  // 0 bilgi, 1 topluyor, 2 sonuc, 3 hizalama t
 // HIZALAMA TESTI: son 4 sn icindeki duzeltilmis farkin oynamasi (max-min). Cihaz cevrilirken
 // sensorun acisi/yeri degistirilir; sayi en kucuge inince hizalama dogrudur.
 #define HZ_N 40
+float hzCBuf[HZ_N];
 float hzBuf[HZ_N]; int hzSay = 0, hzYaz = 0; float hzEnIyi = 1e9; unsigned long hzMs = 0;
 void hzSifirla() { hzSay = 0; hzYaz = 0; hzEnIyi = 1e9; }
+float hzEgim() {                    // farkin ortak degisime gore egimi (%): isareti yonu gosterir
+  if (hzSay < 10) return 0;
+  double mc = 0, md = 0; for (int i = 0; i < hzSay; i++) { mc += hzCBuf[i]; md += hzBuf[i]; } mc /= hzSay; md /= hzSay;
+  double cv = 0, vc = 0; for (int i = 0; i < hzSay; i++) { double a = hzCBuf[i] - mc; cv += a * (hzBuf[i] - md); vc += a * a; }
+  if (vc < hzSay * 4.0) return 0;    // yeterince sallanmadi (ortak degisim < ~2 mV)
+  return (float)(cv / vc * 100.0);
+}
+float hzCAralik() { if (hzSay < 5) return 0; float a = 1e9, b = -1e9; for (int i = 0; i < hzSay; i++) { a = fminf(a, hzCBuf[i]); b = fmaxf(b, hzCBuf[i]); } return b - a; }
 float hzOynama() { if (hzSay < 5) return -1; float a = 1e9, b = -1e9; for (int i = 0; i < hzSay; i++) { a = fminf(a, hzBuf[i]); b = fmaxf(b, hzBuf[i]); } return b - a; }
 unsigned long kalBasMs = 0;
 int kalSonuc = -1;                 // 0 tamam, 1 az cevrildi, 2 K anormal, 3 tek mod
@@ -3053,6 +3065,33 @@ void kalibCiz() {
     g.setTextColor(0x8410); g.setCursor(8, 90); g.print("Simdiki: K="); g.print((float)g_kalK, 4); g.print("  B="); g.print((float)g_kalB * 1000.0f, 1); g.print(" mV");
     if (!g_iki) { g.setTextColor(0xF800); g.setCursor(8, 106); g.print("TEK modda kalibrasyon yok (KAZANC > bas: GRADYO)"); }
     else { g.setTextColor(0x07FF); g.setCursor(8, 106); g.print("Bas: BASLA   Cevir: HIZALAMA TESTI"); }
+  } else if (kalAsama == 4) {
+    float o = hzOynama(), e = hzEgim(), ca = hzCAralik();
+    g.setTextSize(1); g.setTextColor(0x8410);
+    g.setCursor(6, 2); g.print("S1 "); g.print((float)g_s1, 3); g.print(" V   S2 "); g.print((float)g_s2, 3); g.print(" V   fark "); g.print(((float)g_s1 - (float)g_s2) * 1000.0f, 0); g.print(" mV");
+    g.setFont(&FreeSansBold24pt7b);
+    uint16_t c = o < 0 ? rgb(120, 120, 130) : o < 6 ? rgb(40, 230, 90) : o < 20 ? rgb(255, 200, 30) : rgb(255, 60, 50);
+    g.setTextColor(c);
+    char b[12]; if (o < 0) snprintf(b, sizeof(b), "..."); else snprintf(b, sizeof(b), "%.0f", o);
+    int16_t bx, by; uint16_t bw, bh; g.getTextBounds(b, 0, 0, &bx, &by, &bw, &bh);
+    g.setCursor(80 - bw / 2 - bx, 52); g.print(b);
+    g.setFont(); g.setTextSize(1); g.setTextColor(0x8410); g.setCursor(50, 58); g.print("HATA (mV)");
+    g.setCursor(170, 20); g.print("en iyi:");
+    g.setTextSize(3); g.setTextColor(rgb(40, 230, 90)); g.setCursor(170, 32); if (hzEnIyi < 1e8) g.print(hzEnIyi, 0); else g.print("-");
+    // yon cubugu
+    int cx = 160, y = 76, w = 140;
+    g.drawRect(cx - w, y, 2 * w, 16, rgb(70, 70, 80)); g.drawFastVLine(cx, y - 3, 22, ST77XX_WHITE);
+    if (ca < 3) { g.setTextColor(rgb(255, 200, 30)); g.setTextSize(1); g.setCursor(cx - 66, y + 4); g.print("cihazi sallayin..."); }
+    else {
+      int L = (int)constrain(e * 4.0f, -w + 1.0f, w - 1.0f);
+      uint16_t bc = fabsf(e) < 2 ? rgb(40, 230, 90) : fabsf(e) < 8 ? rgb(255, 200, 30) : rgb(255, 60, 50);
+      if (L >= 0) g.fillRect(cx, y + 2, L, 12, bc); else g.fillRect(cx + L, y + 2, -L, 12, bc);
+      g.setTextSize(1); g.setTextColor(ST77XX_WHITE); g.setCursor(cx - 18, y + 20); g.print(e, 1); g.print(" %");
+      g.setTextColor(bc); g.setCursor(6, y + 20); g.print(fabsf(e) < 2 ? "HIZADA" : (e > 0 ? "<- ters yone ayarla" : "ters yone ayarla ->"));
+    }
+    g.setTextSize(1); g.setTextColor(0xC618);
+    g.setCursor(6, 108); g.print("Once ONE-ARKA, sonra SAGA-SOLA yavasca salla.");
+    g.setCursor(6, 120); g.print("Alt sensoru azar azar oynat: sayi 0'a insin.");
   } else if (kalAsama == 3) {
     float o = hzOynama();
     g.setTextSize(2); g.setTextColor(ST77XX_WHITE); g.setCursor(8, 4); g.print("HIZALAMA TESTI");
@@ -3105,9 +3144,9 @@ void kalibCiz() {
   }
 }
 void kalibIsle() {                 // loop'tan cagrilir
-  if (g_mod == M_KALIB && kalAsama == 3 && millis() - hzMs >= 100) {   // 10 Hz, son 4 sn
+  if (g_mod == M_KALIB && (kalAsama == 3 || kalAsama == 4) && millis() - hzMs >= 100) {   // 10 Hz, son 4 sn
     hzMs = millis();
-    hzBuf[hzYaz] = g_dmv; hzYaz = (hzYaz + 1) % HZ_N; if (hzSay < HZ_N) hzSay++;
+    hzCBuf[hzYaz] = ((float)g_s1 + (float)g_s2) * 500.0f; hzBuf[hzYaz] = g_dmv; hzYaz = (hzYaz + 1) % HZ_N; if (hzSay < HZ_N) hzSay++;
     float o = hzOynama(); if (hzSay >= HZ_N && o >= 0 && o < hzEnIyi) hzEnIyi = o;
   }
   if (kalAsama != 1 || millis() - kalBasMs < KALIB_SURE_MS) return;
@@ -3167,7 +3206,7 @@ void modaGir(Mod m) {
     case M_POINTER: baslikCiz("POINTER", "Bas: REFERANS   Cevir: kazanc   Uzun: MENU"); break;
     case M_TARAMA:  baslikCiz("3D TARAMA", "Bas: nokta al   Uzun: MENU"); break;
     case M_KAZANC:  baslikCiz("KAZANC", "Uzun bas: MENU"); break;
-    case M_KALIB:   baslikCiz("KALIBRASYON", "Uzun bas: MENU"); break;
+    case M_KALIB:   baslikCiz(SADECE_HIZALAMA ? "HIZALAMA" : "KALIBRASYON", ""); break;
     default: break;
   }
 }
@@ -3245,6 +3284,7 @@ void girdiIsle(const Girdi& g) {
       if (g.kisa) { g_iki = !g_iki; prefs.putBool("iki", g_iki); g_refVar = false; g_refDurum = 0; taramaSifirla(); modaGir(M_KAZANC); }
       break;
     case M_KALIB:
+      if (SADECE_HIZALAMA) { if (g.kisa || g.uzun) hzSifirla(); break; }
       if (g.uzun) { g_kalAktif = false; kalAsama = 0; modaGir(M_MENU); break; }
       if (g.rot && (kalAsama == 0 || kalAsama == 3) && g_iki) { kalAsama = (kalAsama == 0) ? 3 : 0; hzSifirla(); }
       if (g.kisa) {
@@ -3356,9 +3396,10 @@ void setup() {
   acilisEkrani();                      // BT logosu ~3 sn
   String p = prefs.getString("pin", "1212");
   if (p.length() == 4) strcpy(g_pin, p.c_str());
-  acilisSifresi();                     // 4 haneli sifre
+  if (!SADECE_HIZALAMA) acilisSifresi();   // 4 haneli sifre
   wifiBaslat(); g_wifiAktif = true;
   canvasAyir();                        // ekran tamponu WiFi'dan sonra (WiFi bellegi once alsin)
+  if (SADECE_HIZALAMA) { g_iki = true; kalAsama = 4; hzSifirla(); modaGir(M_KALIB); } else
   modaGir(M_MENU);
   Serial.println("Hazir -> http://192.168.4.1");
 }
@@ -3385,7 +3426,7 @@ void loop() {
       }
     }
   }
-  if (g_mod == M_KALIB && (kalAsama == 1 || kalAsama == 3)) g_uyandirMs = millis();   // ekran kapanmasin
+  if (g_mod == M_KALIB && (kalAsama == 1 || kalAsama == 3 || kalAsama == 4)) g_uyandirMs = millis();   // ekran kapanmasin
   // --- telefon baglaninca ekran kapanir, ayrilinca acilir ---
   static unsigned long lastSta = 0;
   if (millis() - lastSta > 500) {

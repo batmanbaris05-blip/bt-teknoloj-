@@ -22,14 +22,17 @@ jobs:
         run: |
           arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=min_spiffs" --output-dir out firmware/MK_BLACK_ESP32 2>&1 | tail -40
           ls -l out
+          arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=min_spiffs" --output-dir outh firmware/HIZALAMA 2>&1 | tail -20
+          ls -l outh
       - uses: actions/upload-artifact@v4
         with:
           name: bin
           path: out/MK_BLACK_ESP32.ino.bin
       - name: Bin dosyasini dala koy
         run: |
-          cp out/MK_BLACK_ESP32.ino.bin firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v21_pasif.ino.bin
+          cp out/MK_BLACK_ESP32.ino.bin firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v22_hiz.ino.bin
           git config user.name github-actions
           git config user.email actions@github.com
-          git add firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v21_pasif.ino.bin
+          cp outh/HIZALAMA.ino.bin firmware/HIZALAMA/BT_HIZALAMA_v1.ino.bin
+          git add firmware/HIZALAMA/BT_HIZALAMA_v1.ino.bin firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v22_hiz.ino.bin
           git commit -m "v10 pil .bin" && git push
