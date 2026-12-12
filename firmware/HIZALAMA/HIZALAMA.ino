@@ -3146,8 +3146,18 @@ void kalibCiz() {
       g.setTextColor(bc); g.setCursor(6, y + 20); g.print(fabsf(e) < 2 ? "HIZADA" : (e > 0 ? "<- ters yone ayarla" : "ters yone ayarla ->"));
     }
     g.setTextSize(1); g.setTextColor(0xC618);
-    g.setCursor(6, 108); g.print("Once ONE-ARKA, sonra SAGA-SOLA yavasca salla.");
-    g.setCursor(6, 120); g.print("Alt sensoru azar azar oynat: sayi 0'a insin.");
+    static bool sonBozuk = false;
+    bool bozuk = g_s1 < 0.3f || g_s2 < 0.3f;                 // sensor takili degil ya da kopuk
+    if (bozuk) {
+      g.fillRect(0, 104, 320, 30, rgb(200, 25, 30));
+      g.setTextColor(ST77XX_WHITE); g.setCursor(6, 108); g.print("SENSOR BAGLI DEGIL / BOZUK!");
+      g.setCursor(6, 120); g.print("S1 veya S2 sinyal vermiyor. Kablolari kontrol et.");
+      if (!sonBozuk) nota(600, 200);                          // bir kez uyar
+    } else {
+      g.setCursor(6, 108); g.print("Once ONE-ARKA, sonra SAGA-SOLA yavasca salla.");
+      g.setCursor(6, 120); g.print("Alt sensoru azar azar oynat: sayi 0'a insin.");
+    }
+    sonBozuk = bozuk;
   } else if (kalAsama == 3) {
     float o = hzOynama();
     g.setTextSize(2); g.setTextColor(ST77XX_WHITE); g.setCursor(8, 4); g.print("HIZALAMA TESTI");
