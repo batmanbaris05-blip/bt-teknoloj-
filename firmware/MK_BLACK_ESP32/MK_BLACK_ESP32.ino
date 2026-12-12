@@ -47,6 +47,7 @@
 #endif
 enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB, M_AYAR };
 int g_ses = 3;      // 0 sessiz .. 4 en yuksek
+int g_tepki = 1;    // 0 SERT, 1 ORTA, 2 YUMUSAK (pointer tepki hizi)
 int g_pSes = 1;     // pointer sesi: 1 acik, 0 kapali
 int g_buzAkt = 0;   // 0 = pasif buzzer (nota calar), 1 = aktif buzzer (sadece bip)
 int g_isik = 8;     // ekran isigi 1..10
@@ -2576,7 +2577,7 @@ void olcumGorevi(void*) {
 
     if (ilk) { e1 = v1; e2 = v2; } else { e1 += (v1 - e1) * 0.3f; e2 += (v2 - e2) * 0.3f; }
     float d = g_iki ? (v1 - (g_kalK * v2 + g_kalB)) * 1000.0f : v1 * 1000.0f;   // mV
-    sm = ilk ? d : sm + (d - sm) * 0.3f; ilk = false;
+    { static const float TA[3] = {0.3f, 0.12f, 0.05f}; sm = ilk ? d : sm + (d - sm) * TA[g_tepki]; } ilk = false;
     g_s1 = e1; g_s2 = e2; g_dmv = sm;
     float cm = g_iki ? (e1 + g_kalK * e2 + g_kalB) * 500.0f : e1 * 1000.0f;   // ortak seviye (mV)
 
@@ -3240,10 +3241,10 @@ void hucreIsle() {                 // 3D tarama: olcum bittiyse kaydet
 
 void ayarCiz() {
   baslikCiz("AYARLAR", "");
-  const char* ad[3] = {"SES", "EKRAN ISIGI", "POINTER SESI"};
+  const char* ad[4] = {"SES", "EKRAN ISIGI", "POINTER SESI", "TEPKI"};
   int val[2] = {g_ses, g_isik}, mx[2] = {4, 10};
-  for (int r = 0; r < 3; r++) {
-    int y = 36 + r * 40; bool s = (r == g_ayarSatir);
+  for (int r = 0; r < 4; r++) {
+    int y = 32 + r * 34; bool s = (r == g_ayarSatir);
     display.fillRect(8, y - 1, 304, 33, ST77XX_BLACK);
     display.drawRoundRect(10, y, 300, 31, 8, s ? rgb(255, 120, 120) : rgb(60, 60, 70));
     display.setFont(); display.setTextSize(2); display.setTextColor(s ? ST77XX_WHITE : rgb(170, 170, 180));
@@ -3253,7 +3254,8 @@ void ayarCiz() {
       for (int i = 0; i < n; i++) display.fillRect(170 + i * st, y + 8, bw, 15, i < val[r] ? rgb(200, 25, 30) : rgb(40, 40, 48));
     } else {
       display.setTextColor(rgb(255, 200, 30)); display.setCursor(232, y + 8);
-      display.print(g_pSes ? "ACIK" : "KAPALI");
+      if (r == 2) display.print(g_pSes ? "ACIK" : "KAPALI");
+      else { static const char* T[3] = {"SERT", "ORTA", "YUMUSAK"}; display.setCursor(206, y + 8); display.print(T[g_tepki]); }
     }
   }
 }
@@ -3330,10 +3332,11 @@ void girdiIsle(const Girdi& g) {
       break;
     case M_AYAR:
       if (g.uzun) { modaGir(M_MENU); break; }
-      if (g.kisa) { g_ayarSatir = (g_ayarSatir + 1) % 3; ayarCiz(); }
+      if (g.kisa) { g_ayarSatir = (g_ayarSatir + 1) % 4; ayarCiz(); }
       if (g.rot) {
         int d = g.rot > 0 ? 1 : -1;
         if (g_ayarSatir == 0) { g_ses = constrain(g_ses + d, 0, 4); prefs.putInt("ses", g_ses); beep(60); }
+        else if (g_ayarSatir == 3) { g_tepki = constrain(g_tepki + d, 0, 2); prefs.putInt("tepki", g_tepki); beep(40); }
         else if (g_ayarSatir == 2) { g_pSes = 1 - g_pSes; prefs.putInt("psoz", g_pSes); beep(60); }
         else { g_isik = constrain(g_isik + d, 1, 10); prefs.putInt("isik", g_isik); ledcWrite(TFT_BL, g_isik * 25 + 5); }
         ayarCiz();
@@ -3441,7 +3444,8 @@ void wifiBaslat() {
 void setup() {
   Serial.begin(115200);
   prefs.begin("btteknoloji", false);
-  g_ses = constrain(prefs.getInt("ses", 3), 0, 4); g_isik = constrain(prefs.getInt("isik", 8), 1, 10); g_buzAkt = 0;   // her zaman pasif buzzer g_pSes = prefs.getInt("psoz", 1) ? 1 : 0;
+  g_ses = constrain(prefs.getInt("ses", 3), 0, 4); g_isik = constrain(prefs.getInt("isik", 8), 1, 10); g_buzAkt = 0;   // her zaman pasif buzzer
+  g_pSes = prefs.getInt("psoz", 1) ? 1 : 0; g_tepki = constrain(prefs.getInt("tepki", 1), 0, 2);
   ledcAttach(TFT_BL, 5000, 8);
   ledcWrite(TFT_BL, g_isik * 25 + 5);   // ekran isigi (PWM)
   pinMode(BTN_PIN, INPUT_PULLUP);
