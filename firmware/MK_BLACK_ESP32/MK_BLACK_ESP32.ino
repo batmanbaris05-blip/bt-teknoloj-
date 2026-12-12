@@ -48,7 +48,7 @@
 enum Mod { M_MENU, M_POINTER, M_TARAMA, M_SIFRE, M_KAZANC, M_KALIB, M_AYAR };
 int g_ses = 3;      // 0 sessiz .. 4 en yuksek
 volatile unsigned long g_telMs = 0;   // telefon sayfasi en son ne zaman veri istedi
-bool telefonAktif() { return g_telMs && millis() - g_telMs < 2500; }
+#define telefonAktif() (g_telMs && millis() - g_telMs < 2500)
 int g_tepki = 1;    // 0 SERT, 1 ORTA, 2 YUMUSAK (pointer tepki hizi)
 int g_pSes = 1;     // pointer sesi: 1 acik, 0 kapali
 int g_buzAkt = 0;   // 0 = pasif buzzer (nota calar), 1 = aktif buzzer (sadece bip)
