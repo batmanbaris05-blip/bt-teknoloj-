@@ -3039,8 +3039,9 @@ int kalAsama = 0;                  // 0 bilgi, 1 topluyor, 2 sonuc, 3 hizalama t
 // sensorun acisi/yeri degistirilir; sayi en kucuge inince hizalama dogrudur.
 #define HZ_N 40
 float hzCBuf[HZ_N];
+float hzRef = 0, hzEnKotu = 0; bool hzRefVar = false;
 float hzBuf[HZ_N]; int hzSay = 0, hzYaz = 0; float hzEnIyi = 1e9; unsigned long hzMs = 0;
-void hzSifirla() { hzSay = 0; hzYaz = 0; hzEnIyi = 1e9; }
+void hzSifirla() { hzRefVar = false; hzSay = 0; hzYaz = 0; hzEnIyi = 1e9; }
 float hzEgim() {                    // farkin ortak degisime gore egimi (%): isareti yonu gosterir
   if (hzSay < 10) return 0;
   double mc = 0, md = 0; for (int i = 0; i < hzSay; i++) { mc += hzCBuf[i]; md += hzBuf[i]; } mc /= hzSay; md /= hzSay;
@@ -3122,40 +3123,37 @@ void kalibCiz() {
       g.setTextSize(1); g.setTextColor(0x07FF); g.setCursor(6, 116); g.print("Ayarla, sonra bas: yeniden olc (3.adim)");
     }
   } else if (kalAsama == 4) {
-    float o = hzOynama(), e = hzEgim(), ca = hzCAralik();
+    // SABIT KONUM TESTI: tusa basilan andaki farka gore degisim. Cubugu yatir/cevir ve BIRAK:
+    // hizali ise sayi 0 civarinda kalir; yatik/ters ise sayi buyur ve OYLE KALIR.
+    float fk = ((float)g_s1 - (float)g_s2) * 1000.0f;
+    if (!hzRefVar) { hzRef = fk; hzRefVar = true; hzEnKotu = 0; }
+    float dg = fk - hzRef; if (fabsf(dg) > hzEnKotu) hzEnKotu = fabsf(dg);
     g.setTextSize(1); g.setTextColor(0x8410);
-    g.setCursor(6, 2); g.print("S1 "); g.print((float)g_s1, 3); g.print(" V   S2 "); g.print((float)g_s2, 3); g.print(" V   fark "); g.print(((float)g_s1 - (float)g_s2) * 1000.0f, 0); g.print(" mV");
+    g.setCursor(6, 2); g.print("S1 "); g.print((float)g_s1, 3); g.print(" V   S2 "); g.print((float)g_s2, 3); g.print(" V   fark "); g.print(fk, 0); g.print(" mV");
     g.setFont(&FreeSansBold24pt7b);
-    uint16_t c = o < 0 ? rgb(120, 120, 130) : o < 6 ? rgb(40, 230, 90) : o < 20 ? rgb(255, 200, 30) : rgb(255, 60, 50);
+    float ad = fabsf(dg);
+    uint16_t c = ad < 5 ? rgb(40, 230, 90) : ad < 20 ? rgb(255, 200, 30) : rgb(255, 60, 50);
     g.setTextColor(c);
-    char b[12]; if (o < 0) snprintf(b, sizeof(b), "..."); else snprintf(b, sizeof(b), "%.0f", o);
+    char b[12]; snprintf(b, sizeof(b), "%+.0f", dg);
     int16_t bx, by; uint16_t bw, bh; g.getTextBounds(b, 0, 0, &bx, &by, &bw, &bh);
-    g.setCursor(80 - bw / 2 - bx, 52); g.print(b);
-    g.setFont(); g.setTextSize(1); g.setTextColor(0x8410); g.setCursor(50, 58); g.print("HATA (mV)");
-    g.setCursor(170, 20); g.print("en iyi:");
-    g.setTextSize(3); g.setTextColor(rgb(40, 230, 90)); g.setCursor(170, 32); if (hzEnIyi < 1e8) g.print(hzEnIyi, 0); else g.print("-");
-    // yon cubugu
-    int cx = 160, y = 76, w = 140;
-    g.drawRect(cx - w, y, 2 * w, 16, rgb(70, 70, 80)); g.drawFastVLine(cx, y - 3, 22, ST77XX_WHITE);
-    if (ca < 3) { g.setTextColor(rgb(255, 200, 30)); g.setTextSize(1); g.setCursor(cx - 66, y + 4); g.print("cihazi sallayin..."); }
-    else {
-      int L = (int)constrain(e * 4.0f, -w + 1.0f, w - 1.0f);
-      uint16_t bc = fabsf(e) < 2 ? rgb(40, 230, 90) : fabsf(e) < 8 ? rgb(255, 200, 30) : rgb(255, 60, 50);
-      if (L >= 0) g.fillRect(cx, y + 2, L, 12, bc); else g.fillRect(cx + L, y + 2, -L, 12, bc);
-      g.setTextSize(1); g.setTextColor(ST77XX_WHITE); g.setCursor(cx - 18, y + 20); g.print(e, 1); g.print(" %");
-      g.setTextColor(bc); g.setCursor(6, y + 20); g.print(fabsf(e) < 2 ? "HIZADA" : (e > 0 ? "<- ters yone ayarla" : "ters yone ayarla ->"));
-    }
+    g.setCursor(90 - bw / 2 - bx, 56); g.print(b);
+    g.setFont(); g.setTextSize(1); g.setTextColor(0x8410); g.setCursor(40, 62); g.print("DEGISIM (mV)");
+    g.setCursor(196, 20); g.print("en kotu:");
+    uint16_t c2 = hzEnKotu < 5 ? rgb(40, 230, 90) : hzEnKotu < 20 ? rgb(255, 200, 30) : rgb(255, 60, 50);
+    g.setTextSize(3); g.setTextColor(c2); g.setCursor(196, 32); g.print(hzEnKotu, 0);
+    g.setTextSize(2); g.setTextColor(c); g.setCursor(6, 78);
+    g.print(ad < 5 ? "HIZALI" : ad < 20 ? "HAFIF YATIK" : "YATIK / TERS");
     g.setTextSize(1); g.setTextColor(0xC618);
     static bool sonBozuk = false;
     bool bozuk = g_s1 < 0.3f || g_s2 < 0.3f;                 // sensor takili degil ya da kopuk
     if (bozuk) {
-      g.fillRect(0, 104, 320, 30, rgb(200, 25, 30));
+      g.fillRect(0, 98, 320, 32, rgb(200, 25, 30));
       g.setTextColor(ST77XX_WHITE); g.setCursor(6, 108); g.print("SENSOR BAGLI DEGIL / BOZUK!");
       g.setCursor(6, 120); g.print("S1 veya S2 sinyal vermiyor. Kablolari kontrol et.");
       if (!sonBozuk) nota(600, 200);                          // bir kez uyar
     } else {
-      g.setCursor(6, 108); g.print("Once ONE-ARKA, sonra SAGA-SOLA yavasca salla.");
-      g.setCursor(6, 120); g.print("Alt sensoru azar azar oynat: sayi 0'a insin.");
+      g.setCursor(6, 102); g.print("1) Cubugu duz koy, TUSA BAS (sifirlar).");
+      g.setCursor(6, 114); g.print("2) Yatir/cevir ve BIRAK. Sayi 0 civarinda kalmali.");
     }
     sonBozuk = bozuk;
   } else if (kalAsama == 3) {
@@ -3481,7 +3479,7 @@ void setup() {
   wifiBaslat(); g_wifiAktif = true;
   canvasAyir();                        // ekran tamponu WiFi'dan sonra (WiFi bellegi once alsin)
   mH1 = prefs.getFloat("mH1", 0); mH2 = prefs.getFloat("mH2", 0); if (fabsf(mH1) > 5 && fabsf(mH2) > 5) mAdim = 2;
-  if (SADECE_HIZALAMA) { g_iki = true; kalAsama = 5; hzSifirla(); modaGir(M_KALIB); } else
+  if (SADECE_HIZALAMA) { g_iki = true; kalAsama = 4; hzSifirla(); modaGir(M_KALIB); } else
   modaGir(M_MENU);
   Serial.println("Hazir -> http://192.168.4.1");
 }
