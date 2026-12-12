@@ -603,7 +603,7 @@ img{max-width:100%}
         <button class="grdb" data-g="1" style="width:60px;height:60px;border-radius:50%;aspect-ratio:auto;flex:0 0 auto"><span class="gn" style="font-size:9px">VERİ 1</span><span class="gv" style="font-size:12px">—</span></button>
         <button class="grdb" data-g="2" style="width:60px;height:60px;border-radius:50%;aspect-ratio:auto;flex:0 0 auto"><span class="gn" style="font-size:9px">VERİ 2</span><span class="gv" style="font-size:12px">—</span></button>
         <button class="autoReset" style="width:60px;height:60px;border-radius:50%;flex:0 0 auto;background:#2a6ac0;color:#fff;border:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-size:17px;line-height:1">⟳</span><span style="font-size:9px">RESET</span></button>
-        <button class="sensBtn" style="width:60px;height:60px;border-radius:50%;flex:0 0 auto;background:var(--surface);border:2px solid var(--line2);color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-family:var(--ff-disp);font-weight:700;font-size:9px;color:var(--fg2)">HASSAS</span><span class="sensLvl" style="font-family:var(--ff-disp);font-weight:700;font-size:16px">3</span></button>
+        <button class="sensBtn" style="width:60px;height:60px;border-radius:50%;flex:0 0 auto;background:var(--surface);border:2px solid var(--line2);color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px"><span style="font-family:var(--ff-disp);font-weight:700;font-size:9px;color:var(--fg2)">HASSAS</span><span class="sensLvl" style="font-family:var(--ff-disp);font-weight:700;font-size:16px">1</span></button>
       </div>
       <div class="grdstatus" id="grdStatus" hidden><span>✓ Ölçme Hazır</span><button class="grdreset">Reset</button></div>
     </section>
@@ -661,7 +661,7 @@ img{max-width:100%}
       <div class="grdstatus" hidden><span>✓ Ölçme Hazır</span><button class="grdreset">Reset</button></div>
       <div class="gaugewrap" style="flex:1 1 auto;max-height:none;margin-top:12px"><canvas id="gaugeCanvas"></canvas></div>
       <div class="detctrls" style="margin-top:12px;grid-template-columns:1fr">
-        <button class="primary alt sensBtn" id="detSens" style="flex:1"><svg viewBox="0 0 24 24" style="stroke:var(--fg)"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/></svg><span>Hassasiyet: 3</span></button>
+        <button class="primary alt sensBtn" id="detSens" style="flex:1"><svg viewBox="0 0 24 24" style="stroke:var(--fg)"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/></svg><span>Hassasiyet: 1</span></button>
       </div>
     </section>
 
@@ -1793,7 +1793,7 @@ img{max-width:100%}
 
   /* ---------- detector gauge (Canlı Tarama) ---------- */
   var gcv=$('#gaugeCanvas'),gctx=gcv&&gcv.getContext('2d');
-  var det={run:false,raf:null,cur:0,level:0,t:0,tgtUntil:0,tgtAmp:0,sens:2,sound:true,ac:null,osc:null,gnode:null};
+  var det={run:false,raf:null,cur:0,level:0,t:0,tgtUntil:0,tgtAmp:0,sens:0,sound:true,ac:null,osc:null,gnode:null};
   function sizeGauge(){if(!gcv)return;var dpr=Math.min(2.5,window.devicePixelRatio||1),w=gcv.clientWidth,h=gcv.clientHeight;gcv.width=w*dpr;gcv.height=h*dpr;gctx.setTransform(dpr,0,0,dpr,0,0);}
   function detAudioInit(){
     if(det.ac)return;
