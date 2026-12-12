@@ -3053,6 +3053,36 @@ float hzOynama() { if (hzSay < 5) return -1; float a = 1e9, b = -1e9; for (int i
 unsigned long kalBasMs = 0;
 int kalSonuc = -1;                 // 0 tamam, 1 az cevrildi, 2 K anormal, 3 tek mod
 float kalRms = 0, kalAralik = 0, kalYeniK = 1, kalYeniB = 0;
+// ---- MASA HIZALAMA (cevirme yontemi) ----
+// Cubuk masada yatay, V oluk icinde DOGU-BATI durur. 0/90/180/270 derece kendi ekseninde cevrilir.
+// Her sensorun 0-180 ve 90-270 farklarindan, cubuga gore egimi (derece) ve yonu hesaplanir.
+#define INC_TAN 1.48f            // Turkiye: manyetik egim ~56 derece -> Z/Bh
+int mAdim = 0;                   // 0 kuzey, 1 guney, 2..5 donus 0/90/180/270, 6 sonuc
+float mN1 = 0, mN2 = 0, mH1 = 0, mH2 = 0, mR1[4], mR2[4];
+float mTu[2], mTv[2];
+void masaOlc(float& a, float& b) {
+  double x = 0, y = 0;
+  for (int i = 0; i < 30; i++) { x += g_s1; y += g_s2; unsigned long t = millis(); while (millis() - t < 40) { arkaPlanIsleri(); delay(2); } }
+  a = (float)(x / 30.0 * 1000.0); b = (float)(y / 30.0 * 1000.0);
+}
+void masaHesap() {
+  float H[2] = {mH1, mH2}, *R[2] = {mR1, mR2};
+  for (int k = 0; k < 2; k++) {
+    float A = -(R[k][0] - R[k][2]) / 2.0f, B = (R[k][1] - R[k][3]) / 2.0f, q = INC_TAN, d = H[k] * (q * q + 1.0f);
+    if (fabsf(d) < 1e-3f) d = 1e-3f;
+    mTu[k] = (q * A - B) / d * 57.2958f;
+    mTv[k] = (A + q * B) / d * 57.2958f;
+  }
+}
+void masaYaz(GFXcanvas16& g, int x, int y, const char* ad, float tu, float tv) {
+  float m = sqrtf(tu * tu + tv * tv);
+  uint16_t c = m < 0.3f ? rgb(40, 230, 90) : m < 1.0f ? rgb(255, 200, 30) : rgb(255, 60, 50);
+  g.setTextSize(1); g.setTextColor(ST77XX_WHITE); g.setCursor(x, y); g.print(ad);
+  g.setTextColor(c);
+  g.setCursor(x, y + 12); g.print(fabsf(tu) < 0.15f ? "isaret yonu: DUZ" : (tu > 0 ? "isarete dogru " : "isaretin tersine ")); if (fabsf(tu) >= 0.15f) { g.print(fabsf(tu), 1); g.print(" der"); }
+  g.setCursor(x, y + 24); g.print(fabsf(tv) < 0.15f ? "sag-sol: DUZ" : (tv > 0 ? "SAGA " : "SOLA ")); if (fabsf(tv) >= 0.15f) { g.print(fabsf(tv), 1); g.print(" der"); }
+  g.setCursor(x, y + 36); g.print("10 cm'de ~"); g.print(tanf(m / 57.2958f) * 100.0f, 1); g.print(" mm");
+}
 void kalibCiz() {
   GFXcanvas16& g = *cv;
   g.fillScreen(ST77XX_BLACK); g.setFont(); g.setTextWrap(false);
@@ -3066,6 +3096,31 @@ void kalibCiz() {
     g.setTextColor(0x8410); g.setCursor(8, 90); g.print("Simdiki: K="); g.print((float)g_kalK, 4); g.print("  B="); g.print((float)g_kalB * 1000.0f, 1); g.print(" mV");
     if (!g_iki) { g.setTextColor(0xF800); g.setCursor(8, 106); g.print("TEK modda kalibrasyon yok (KAZANC > bas: GRADYO)"); }
     else { g.setTextColor(0x07FF); g.setCursor(8, 106); g.print("Bas: BASLA   Cevir: HIZALAMA TESTI"); }
+  } else if (kalAsama == 5) {
+    g.setTextSize(2); g.setTextColor(ST77XX_WHITE); g.setCursor(6, 2); g.print("MASA HIZALAMA ");
+    g.setTextColor(0xFD20); if (mAdim < 6) { g.print(mAdim + 1); g.print("/6"); }
+    g.setTextSize(1); g.setTextColor(0xC618);
+    static const char* T[6][3] = {
+      {"Cubugu masaya YATAY koy.", "UST ucu KUZEYE baksin (telefon pusulasi).", "Sabit birak, tusa bas."},
+      {"Cubugu ters cevir:", "UST ucu GUNEYE baksin. Yine yatay.", "Sabit birak, tusa bas."},
+      {"Cubugu yatay, UST ucu DOGUYA baksin.", "Cubuga bir ISARET ciz. Isaret YUKARI.", "Bir oluk/V icinde dursun. Tusa bas."},
+      {"Yerinden oynatmadan kendi etrafinda cevir:", "Alt uctan bakinca isaret SAGA gelsin.", "Tusa bas."},
+      {"Ayni yone cevirmeye devam:", "Isaret ASAGI baksin.", "Tusa bas."},
+      {"Ayni yone cevirmeye devam:", "Isaret SOLA gelsin (alt uctan bakinca).", "Tusa bas."}};
+    if (mAdim < 6) {
+      for (int i = 0; i < 3; i++) { g.setCursor(6, 30 + i * 14); g.print(T[mAdim][i]); }
+      g.setTextColor(0x8410); g.setCursor(6, 82); g.print("S1 "); g.print((float)g_s1, 3); g.print(" V   S2 "); g.print((float)g_s2, 3); g.print(" V");
+      g.setCursor(6, 96); g.print("Metal masa / demirden 1 m uzak olsun.");
+      g.setTextColor(0x07FF); g.setCursor(6, 116); g.print("Bas: olc   Uzun: bastan   Cevir: canli test");
+    } else {
+      masaYaz(g, 6, 22, "SENSOR 1", mTu[0], mTv[0]);
+      masaYaz(g, 166, 22, "SENSOR 2", mTu[1], mTv[1]);
+      float du = mTu[1] - mTu[0], dv = mTv[1] - mTv[0], dm = sqrtf(du * du + dv * dv);
+      uint16_t c = dm < 0.3f ? rgb(40, 230, 90) : dm < 1.0f ? rgb(255, 200, 30) : rgb(255, 60, 50);
+      g.setTextSize(2); g.setTextColor(c); g.setCursor(6, 76); g.print("FARK "); g.print(dm, 2); g.print(" der");
+      if (dm < 0.3f) g.print(" TAMAM");
+      g.setTextSize(1); g.setTextColor(0x07FF); g.setCursor(6, 116); g.print("Ayarla, sonra bas: yeniden olc (3.adim)");
+    }
   } else if (kalAsama == 4) {
     float o = hzOynama(), e = hzEgim(), ca = hzCAralik();
     g.setTextSize(1); g.setTextColor(0x8410);
@@ -3285,7 +3340,22 @@ void girdiIsle(const Girdi& g) {
       if (g.kisa) { g_iki = !g_iki; prefs.putBool("iki", g_iki); g_refVar = false; g_refDurum = 0; taramaSifirla(); modaGir(M_KAZANC); }
       break;
     case M_KALIB:
-      if (SADECE_HIZALAMA) { if (g.kisa || g.uzun) hzSifirla(); break; }
+      if (SADECE_HIZALAMA) {
+        if (g.rot) { kalAsama = (kalAsama == 4) ? 5 : 4; hzSifirla(); break; }
+        if (kalAsama == 4) { if (g.kisa || g.uzun) hzSifirla(); break; }
+        if (g.uzun) { mAdim = 0; break; }
+        if (g.kisa) {
+          if (mAdim == 6) { mAdim = 2; break; }
+          float a, b; masaOlc(a, b);
+          if (mAdim == 0) { mN1 = a; mN2 = b; }
+          else if (mAdim == 1) { mH1 = (mN1 - a) / 2.0f; mH2 = (mN2 - b) / 2.0f; prefs.putFloat("mH1", mH1); prefs.putFloat("mH2", mH2); }
+          else { mR1[mAdim - 2] = a; mR2[mAdim - 2] = b; }
+          beep(80);
+          mAdim++;
+          if (mAdim == 6) masaHesap();
+        }
+        break;
+      }
       if (g.uzun) { g_kalAktif = false; kalAsama = 0; modaGir(M_MENU); break; }
       if (g.rot && (kalAsama == 0 || kalAsama == 3) && g_iki) { kalAsama = (kalAsama == 0) ? 3 : 0; hzSifirla(); }
       if (g.kisa) {
@@ -3400,7 +3470,8 @@ void setup() {
   if (!SADECE_HIZALAMA) acilisSifresi();   // 4 haneli sifre
   wifiBaslat(); g_wifiAktif = true;
   canvasAyir();                        // ekran tamponu WiFi'dan sonra (WiFi bellegi once alsin)
-  if (SADECE_HIZALAMA) { g_iki = true; kalAsama = 4; hzSifirla(); modaGir(M_KALIB); } else
+  mH1 = prefs.getFloat("mH1", 0); mH2 = prefs.getFloat("mH2", 0); if (fabsf(mH1) > 5 && fabsf(mH2) > 5) mAdim = 2;
+  if (SADECE_HIZALAMA) { g_iki = true; kalAsama = 5; hzSifirla(); modaGir(M_KALIB); } else
   modaGir(M_MENU);
   Serial.println("Hazir -> http://192.168.4.1");
 }
