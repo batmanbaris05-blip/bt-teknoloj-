@@ -24,6 +24,8 @@ jobs:
           ls -l out
           arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=min_spiffs" --output-dir outh firmware/HIZALAMA 2>&1 | tail -20
           ls -l outh
+          arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=min_spiffs" --output-dir outb firmware/BT_BASIT 2>&1 | tail -20
+          ls -l outb
       - uses: actions/upload-artifact@v4
         with:
           name: bin
@@ -34,5 +36,6 @@ jobs:
           git config user.name github-actions
           git config user.email actions@github.com
           cp outh/HIZALAMA.ino.bin firmware/HIZALAMA/BT_HIZALAMA_v4.ino.bin
-          git add firmware/HIZALAMA/BT_HIZALAMA_v4.ino.bin firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v27_telsessiz.ino.bin
+          cp outb/BT_BASIT.ino.bin firmware/BT_BASIT/BT_BASIT_B1.ino.bin
+          git add firmware/BT_BASIT/BT_BASIT_B1.ino.bin firmware/HIZALAMA/BT_HIZALAMA_v4.ino.bin firmware/MK_BLACK_ESP32/BT_TEKNOLOJI_v27_telsessiz.ino.bin
           git commit -m "v10 pil .bin" && git push
