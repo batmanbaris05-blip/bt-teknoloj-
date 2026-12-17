@@ -1,4 +1,4 @@
-// Gradyometre v3.3 - cift FGM-3 / ESP32-S3
+// Gradyometre v4.0 - cift FGM-3 / ESP32-S3
 // Pinler: S1=GPIO5, S2=GPIO6, Pil=GPIO1 (18k+2,2k ust, 10k alt)
 // Wi-Fi: "Gradyo" / 12345678  ->  http://192.168.4.1
 // Kablosuz guncelleme: http://192.168.4.1/update  veya Arduino IDE ag portu "gradyo"
@@ -27,7 +27,8 @@ const int32_t  PCNT_MOD  = 32767;   // sayac 0..32766 doner
 const float AUTO_TAU_S  = 40.0;     // oto-denge zaman sabiti (sn)
 const float AUTO_BAND   = 6.0;      // sadece |fark| bu degerin altindayken kaymayi takip et (Hz)
 const float SMOOTH      = 0.35;     // ekran yumusatma (0..1, kucuk = daha yumusak)
-const float PEAK_DECAY  = 0.998;    // tepe degeri her 20 ms'de bu oranda azalir
+const float PEAK_DECAY  = 0.998;    // tepe degeri her 20 ms de azalir
+const float VOLT_PER_HZ = 0.002;    // arayuz olcegi: 50 Hz fark = tam sapma
 
 // ---------- Durum ----------
 WebServer server(80);
@@ -184,10 +185,12 @@ void handleData() {
   portENTER_CRITICAL(&mux);
   f1 = outF1; f2 = outF2; d = outD; pk = outPeak; ok = outOk; au = autoOn;
   portEXIT_CRITICAL(&mux);
-  char buf[200];
+  // SURUM-42 arayuzu "volt" bekler: 8,5 taban + fark(Hz) x 0,002  (50 Hz = tam skala)
+  float volt = 8.5f + d * VOLT_PER_HZ;
+  char buf[260];
   snprintf(buf, sizeof(buf),
-           "{\"f1\":%.2f,\"f2\":%.2f,\"d\":%.2f,\"pk\":%.2f,\"ok\":%s,\"auto\":%s,\"bat\":%d,\"v\":%.2f}",
-           f1, f2, d, pk, ok ? "true" : "false", au ? "true" : "false", battPct, battV);
+           "{\"f1\":%.2f,\"f2\":%.2f,\"d\":%.2f,\"pk\":%.2f,\"ok\":%s,\"auto\":%s,\"bat\":%d,\"v\":%.2f,\"volt\":%.5f,\"raw\":%.2f,\"cal\":0}",
+           f1, f2, d, pk, ok ? "true" : "false", au ? "true" : "false", battPct, battV, volt, d);
   server.send(200, "application/json", buf);
 }
 
@@ -215,6 +218,18 @@ void handleCalibrate() {
 }
 
 void handleOk() { server.send(200, "application/json", "{\"ok\":true}"); }
+
+
+String lastCsv;
+void handleSaveScan() {
+  lastCsv = server.arg("plain");
+  if (lastCsv.length() > 60000) lastCsv = lastCsv.substring(0, 60000);
+  server.send(200, "text/plain", "ok");
+}
+void handleExport() {
+  server.sendHeader("Content-Disposition", "attachment; filename=\"tarama.csv\"");
+  server.send(200, "text/csv", lastCsv.length() ? lastCsv : String("x,y,deger,derinlik\n"));
+}
 
 void handleZero() {
   portENTER_CRITICAL(&mux);
@@ -262,7 +277,15 @@ void setup() {
   WiFi.softAP(AP_SSID, AP_PASS);
   WiFi.setSleep(false);
 
-  server.on("/", []() { server.send_P(200, "text/html", PAGE); });
+  auto sendPage = []() {
+    server.sendHeader("Content-Encoding", "gzip");
+    server.sendHeader("Cache-Control", "no-cache");
+    server.send_P(200, "text/html", (const char*)PAGE_GZ, PAGE_GZ_LEN);
+  };
+  server.on("/", sendPage);
+  server.on("/index.html", sendPage);
+  server.on("/savescan", HTTP_POST, handleSaveScan);
+  server.on("/export.csv", handleExport);
   server.on("/data", handleData);
   server.on("/zero", handleZero);
   server.on("/auto", handleAuto);
@@ -279,7 +302,7 @@ void setup() {
 
   readBattery();
   xTaskCreatePinnedToCore(sampleTask, "samp", 4096, NULL, 5, NULL, 1);
-  Serial.println("Gradyometre v3.3 hazir. 192.168.4.1");
+  Serial.println("Gradyometre v4.0 hazir. 192.168.4.1");
 }
 
 void loop() {
