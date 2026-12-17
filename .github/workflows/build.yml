@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'firmware/**'
+      - '!firmware/gradyometre/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
