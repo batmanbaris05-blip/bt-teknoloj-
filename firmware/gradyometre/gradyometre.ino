@@ -1,4 +1,4 @@
-// Gradyometre v3.2 - cift FGM-3 / ESP32-S3
+// Gradyometre v3.3 - cift FGM-3 / ESP32-S3
 // Pinler: S1=GPIO5, S2=GPIO6, Pil=GPIO1 (18k+2,2k ust, 10k alt)
 // Wi-Fi: "Gradyo" / 12345678  ->  http://192.168.4.1
 // Kablosuz guncelleme: http://192.168.4.1/update  veya Arduino IDE ag portu "gradyo"
@@ -279,7 +279,7 @@ void setup() {
 
   readBattery();
   xTaskCreatePinnedToCore(sampleTask, "samp", 4096, NULL, 5, NULL, 1);
-  Serial.println("Gradyometre v3.2 hazir. 192.168.4.1");
+  Serial.println("Gradyometre v3.3 hazir. 192.168.4.1");
 }
 
 void loop() {
