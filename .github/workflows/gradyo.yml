@@ -1,0 +1,34 @@
+name: Gradyometre derle (.bin)
+
+on:
+  push:
+    branches: [gradyo-build]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2.0.0
+      - name: ESP32 cekirdegi
+        run: |
+          arduino-cli config init
+          arduino-cli config set network.connection_timeout 600s
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+      - name: Derle
+        run: |
+          arduino-cli compile --fqbn "esp32:esp32:esp32s3:PartitionScheme=default" --output-dir build_gradyo firmware/gradyometre
+          cp build_gradyo/gradyometre.ino.bin gradyometre.ino.bin
+          wc -c gradyometre.ino.bin
+      - name: Release
+        uses: softprops/action-gh-release@v2.0.8
+        with:
+          tag_name: gradyo
+          name: "Gradyometre firmware"
+          files: gradyometre.ino.bin
