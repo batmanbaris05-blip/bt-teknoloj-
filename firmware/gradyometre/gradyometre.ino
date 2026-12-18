@@ -1,4 +1,4 @@
-// BT Gradyometre v7.2 - cift FGM-3 Pro / ESP32-S3 mini
+// BT Gradyometre v7.3 - cift FGM-3 Pro / ESP32-S3 mini
 // Pinler: S1=GPIO5, S2=GPIO6, Pil=GPIO1 (18k+2,2k ust, 10k alt, 2S)
 // Wi-Fi: "Gradyo" / 12345678  ->  http://192.168.4.1
 // Guncelleme: http://192.168.4.1/update
@@ -19,7 +19,7 @@
 #include "snd.h"           // acilis sesleri
 #include "icon.h"          // ana ekran simgesi
 
-#define FW_VER "7.2"
+#define FW_VER "7.3"
 
 // ---------- Donanim ----------
 const int   PIN_S1  = 5;
