@@ -1,4 +1,4 @@
-// BT Gradyometre v7.0 - cift FGM-3 Pro / ESP32-S3 mini
+// BT Gradyometre v7.1 - cift FGM-3 Pro / ESP32-S3 mini
 // Pinler: S1=GPIO5, S2=GPIO6, Pil=GPIO1 (18k+2,2k ust, 10k alt, 2S)
 // Wi-Fi: "Gradyo" / 12345678  ->  http://192.168.4.1
 // Guncelleme: http://192.168.4.1/update
@@ -16,8 +16,9 @@
 #include "driver/pcnt.h"
 #include "esp_timer.h"
 #include "page.h"
+#include "snd.h"           // acilis sesleri
 
-#define FW_VER "7.0"
+#define FW_VER "7.1"
 
 // ---------- Donanim ----------
 const int   PIN_S1  = 5;
@@ -214,6 +215,11 @@ void handleData() {
   server.send(200, "application/json", buf);
 }
 
+void sendSnd(const unsigned char* d, unsigned int n) {
+  server.sendHeader("Cache-Control", "max-age=86400");
+  server.send_P(200, "audio/mpeg", (const char*)d, n);
+}
+
 void handleZero() {
   portENTER_CRITICAL(&mux);
   zeroReq = true;
@@ -281,6 +287,8 @@ void setup() {
   server.on("/calibrate", handleZero);
   server.on("/auto", handleAuto);
   server.on("/savescan", HTTP_POST, handleSaveScan);
+  server.on("/snd/ready.mp3", []() { sendSnd(snd_ready_mp3, snd_ready_mp3_len); });
+  server.on("/snd/wait.mp3",  []() { sendSnd(snd_wait_mp3,  snd_wait_mp3_len);  });
   server.on("/export.csv", handleExport);
   server.onNotFound(sendPage);
   setupUpdate();
