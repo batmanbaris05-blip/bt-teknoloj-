@@ -1,4 +1,4 @@
-// BT Gradyometre v7.1 - cift FGM-3 Pro / ESP32-S3 mini
+// BT Gradyometre v7.2 - cift FGM-3 Pro / ESP32-S3 mini
 // Pinler: S1=GPIO5, S2=GPIO6, Pil=GPIO1 (18k+2,2k ust, 10k alt, 2S)
 // Wi-Fi: "Gradyo" / 12345678  ->  http://192.168.4.1
 // Guncelleme: http://192.168.4.1/update
@@ -17,8 +17,9 @@
 #include "esp_timer.h"
 #include "page.h"
 #include "snd.h"           // acilis sesleri
+#include "icon.h"          // ana ekran simgesi
 
-#define FW_VER "7.1"
+#define FW_VER "7.2"
 
 // ---------- Donanim ----------
 const int   PIN_S1  = 5;
@@ -30,8 +31,11 @@ const char* AP_PASS = "12345678";
 
 // ---------- Olcum ayarlari ----------
 const int     SAMPLE_MS = 10;       // sayac okuma araligi
-const int     WIN       = 40;       // 40 x 10 ms = 0,4 sn olcum penceresi
-const int     RING      = 64;       // WIN'den buyuk
+const int     WIN_N     = 40;       // normal: 40 x 10 ms = 0,4 sn olcum penceresi
+const int     WIN_D     = 150;      // derin mod: 1,5 sn (gurultu ~5 kat daha az, tepki yavas)
+const int     RING      = 160;      // en buyuk pencereden buyuk
+volatile int  WIN       = WIN_N;
+volatile bool deepOn    = false;
 const int32_t PCNT_MOD  = 32767;    // sayac 0..32766 doner
 const float   F_MIN     = 40000;    // gecerli sensor frekans araligi (Hz)
 const float   F_MAX     = 300000;
@@ -90,6 +94,7 @@ static float med5(const float* x) {
 
 // En kucuk kareler egimi: pencere icindeki (zaman, toplam kenar) noktalari
 static double lsSlope(const uint64_t* cum, const int64_t* ts, int newest) {
+  const int WIN = ::WIN;
   int oldest = (newest - WIN + 1 + RING) % RING;
   double sx = 0, sy = 0, sxx = 0, sxy = 0;
   for (int k = 0; k < WIN; k++) {
@@ -207,10 +212,10 @@ void handleData() {
   char buf[300];
   snprintf(buf, sizeof(buf),
     "{\"volt\":%.5f,\"raw\":%.2f,\"cal\":0,\"d\":%.2f,\"f1\":%.1f,\"f2\":%.1f,"
-    "\"s1\":%s,\"s2\":%s,\"ok\":%s,\"auto\":%s,\"bat\":%d,\"v\":%.2f,\"up\":%lu,\"ver\":\"" FW_VER "\"}",
+    "\"s1\":%s,\"s2\":%s,\"ok\":%s,\"auto\":%s,\"bat\":%d,\"v\":%.2f,\"up\":%lu,\"deep\":%s,\"ver\":\"" FW_VER "\"}",
     8.5f + d * VOLT_PER_HZ, d, d, f1, f2,
     s1 ? "true" : "false", s2 ? "true" : "false", ok ? "true" : "false", au ? "true" : "false",
-    battPct, battV, (unsigned long)(millis() / 1000));
+    battPct, battV, (unsigned long)(millis() / 1000), deepOn ? "true" : "false");
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", buf);
 }
@@ -225,6 +230,15 @@ void handleZero() {
   zeroReq = true;
   portEXIT_CRITICAL(&mux);
   server.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleDeep() {
+  bool d = !deepOn;
+  if (server.hasArg("on")) d = server.arg("on") == "1";
+  deepOn = d;
+  WIN = d ? WIN_D : WIN_N;
+  prefs.putBool("deep", d);
+  server.send(200, "application/json", d ? "{\"deep\":true}" : "{\"deep\":false}");
 }
 
 void handleAuto() {
@@ -272,6 +286,8 @@ void setup() {
 
   prefs.begin("gradyo", false);
   autoOn = prefs.getBool("auto", false);
+  deepOn = prefs.getBool("deep", false);
+  WIN = deepOn ? WIN_D : WIN_N;
 
   setupPcnt(PCNT_UNIT_0, PIN_S1);
   setupPcnt(PCNT_UNIT_1, PIN_S2);
@@ -286,7 +302,17 @@ void setup() {
   server.on("/zero", handleZero);
   server.on("/calibrate", handleZero);
   server.on("/auto", handleAuto);
+  server.on("/deep", handleDeep);
   server.on("/savescan", HTTP_POST, handleSaveScan);
+  server.on("/manifest.json", []() {
+    server.sendHeader("Cache-Control", "max-age=86400");
+    server.send(200, "application/manifest+json",
+      "{\"name\":\"BT Gradyometre\",\"short_name\":\"BT Gradyo\",\"start_url\":\"/\",\"display\":\"standalone\",\"orientation\":\"portrait\","
+      "\"background_color\":\"#03050a\",\"theme_color\":\"#03050a\",\"icons\":[{\"src\":\"/icon192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
+      "{\"src\":\"/icon512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"any maskable\"}]}");
+  });
+  server.on("/icon192.png", []() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)icon192_png, icon192_png_len); });
+  server.on("/icon512.png", []() { server.sendHeader("Cache-Control", "max-age=86400"); server.send_P(200, "image/png", (const char*)icon512_png, icon512_png_len); });
   server.on("/snd/ready.mp3", []() { sendSnd(snd_ready_mp3, snd_ready_mp3_len); });
   server.on("/snd/wait.mp3",  []() { sendSnd(snd_wait_mp3,  snd_wait_mp3_len);  });
   server.on("/export.csv", handleExport);
