@@ -13,7 +13,6 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Update.h>
-#include <driver/pcnt.h>
 
 // Her guncellemede bu surum numarasini artir (ornek: v2, v3).
 #define FW_VERSION "v1"
@@ -75,45 +74,31 @@ void IRAM_ATTR encISR() {
   lastAB = ab;
 }
 
-// ---------- Frekans sayaci (PCNT, 36 pini) ----------
-// Iyonik modunda ADC kullanilir, frekans modunda bu sayac calisir.
+// ---------- Frekans sayaci (kesme ile, 36 pini) ----------
+// Iyonik modunda ADC kullanilir, frekans modunda yukselen kenarlar sayilir (~13 kHz'e kadar yeterli).
+volatile uint32_t pulseCnt = 0;
 bool pcntOn = false;
+void IRAM_ATTR pulseISR() { pulseCnt++; }
+uint32_t pcntLastTs = 0;
+uint32_t pcntLastCnt = 0;
 void pcntStart() {
   if (pcntOn) return;
-  pcnt_config_t c = {};
-  c.pulse_gpio_num = PIN_SENSOR;
-  c.ctrl_gpio_num  = PCNT_PIN_NOT_USED;
-  c.channel   = PCNT_CHANNEL_0;
-  c.unit      = PCNT_UNIT_0;
-  c.pos_mode  = PCNT_COUNT_INC;
-  c.neg_mode  = PCNT_COUNT_DIS;
-  c.lctrl_mode = PCNT_MODE_KEEP;
-  c.hctrl_mode = PCNT_MODE_KEEP;
-  c.counter_h_lim = 32000;
-  c.counter_l_lim = 0;
-  pcnt_unit_config(&c);
-  pcnt_set_filter_value(PCNT_UNIT_0, 40);
-  pcnt_filter_enable(PCNT_UNIT_0);
-  pcnt_counter_pause(PCNT_UNIT_0);
-  pcnt_counter_clear(PCNT_UNIT_0);
-  pcnt_counter_resume(PCNT_UNIT_0);
+  pinMode(PIN_SENSOR, INPUT);
+  pulseCnt = 0; pcntLastCnt = 0; pcntLastTs = millis();
+  attachInterrupt(digitalPinToInterrupt(PIN_SENSOR), pulseISR, RISING);
   pcntOn = true;
 }
 void pcntStop() {
   if (!pcntOn) return;
-  pcnt_counter_pause(PCNT_UNIT_0);
-  pcnt_counter_clear(PCNT_UNIT_0);
+  detachInterrupt(digitalPinToInterrupt(PIN_SENSOR));
   pcntOn = false;
 }
-uint32_t pcntLastTs = 0;
-int16_t pcntLastCnt = 0;
 void sampleFreq() {
   if (!pcntOn) return;
-  int16_t cnt = 0;
-  pcnt_get_counter_value(PCNT_UNIT_0, &cnt);
   uint32_t now = millis();
   float dt = (now - pcntLastTs) / 1000.0;
   if (dt > 0.2) {
+    uint32_t cnt = pulseCnt;
     freqHz = (cnt - pcntLastCnt) / dt;
     pcntLastCnt = cnt;
     pcntLastTs = now;
