@@ -15,7 +15,7 @@
 #include <Update.h>
 
 // Her guncellemede bu surum numarasini artir (ornek: v2, v3).
-#define FW_VERSION "v3"
+#define FW_VERSION "v4"
 
 // ---------- Pinler ----------
 #define PIN_TFT_CS   15
@@ -108,7 +108,10 @@ void sampleFreq() {
 
 // ---------- Okuma ----------
 void readSensors() {
-  volt = analogReadMilliVolts(PIN_SENSOR) / 1000.0;
+  if (screen != FREKANS) {                      // frekans modunda 36 pini kesme ile sayilir, ADC okunmaz
+    float v = analogReadMilliVolts(PIN_SENSOR) / 1000.0;
+    volt = volt * 0.7 + v * 0.3;                // yumusatma (titreme ve esikte ziplama azalir)
+  }
   if (millis() - lastBat > 2000) {
     lastBat = millis();
     batV = analogReadMilliVolts(PIN_BAT) / 1000.0 * (147.0 / 47.0);
@@ -168,40 +171,63 @@ void drawRing(int lvl) {
   }
 }
 
-void drawIonic() {
+// Ekran sadece degisen kisimlari cizer (titreme olmaz).
+static int ionLastLvl = -1, ionLastV = -1000;
+void drawIonic(bool full) {
   int lvl = ionLevel(volt);
-  tft.fillRect(0, 22, 320, 148, ST77XX_BLACK);
-  drawRing(lvl);
-  tft.setTextSize(2);
-  tft.setTextColor(lvl == 0 ? ST77XX_WHITE : COL_ON[lvl - 1]);
-  const char *t = ION_ETIKET[lvl];
-  int w = strlen(t) * 12;
-  tft.setCursor(160 - w / 2, 89);
-  tft.print(t);
-  tft.setTextSize(1);
-  tft.setTextColor(0x7BEF);
-  tft.setCursor(6, 160);
-  tft.printf("Sensor: %.2f V", volt);
+  if (full) { tft.fillRect(0, 22, 320, 148, ST77XX_BLACK); ionLastLvl = -1; ionLastV = -1000; }
+  if (lvl != ionLastLvl) {
+    ionLastLvl = lvl;
+    tft.fillRect(0, 22, 320, 136, ST77XX_BLACK);
+    drawRing(lvl);
+    tft.setTextSize(2);
+    tft.setTextColor(lvl == 0 ? ST77XX_WHITE : COL_ON[lvl - 1]);
+    const char *t = ION_ETIKET[lvl];
+    int w = strlen(t) * 12;
+    tft.setCursor(160 - w / 2, 89);
+    tft.print(t);
+  }
+  int v100 = (int)(volt * 100 + 0.5);
+  if (v100 != ionLastV) {
+    ionLastV = v100;
+    tft.setTextSize(1);
+    tft.setTextColor(0x7BEF, ST77XX_BLACK);
+    tft.setCursor(6, 160);
+    tft.printf("Sensor: %.2f V  ", volt);
+  }
 }
 
-void drawFreq() {
-  tft.fillRect(0, 22, 320, 148, ST77XX_BLACK);
-  tft.setTextSize(2);
-  tft.setTextColor(ST77XX_YELLOW);
-  tft.setCursor(10, 40);
-  tft.print(METALLER[metalSel]);
-  tft.setTextSize(4);
-  tft.setTextColor(ST77XX_WHITE);
-  tft.setCursor(10, 80);
-  tft.printf("%d", (int)freqHz);
-  tft.setTextSize(2);
-  tft.setTextColor(ST77XX_CYAN);
-  tft.setCursor(10, 130);
-  tft.print("Hz");
-  tft.setTextSize(1);
-  tft.setTextColor(0x7BEF);
-  tft.setCursor(10, 160);
-  tft.printf("Hedef: %d Hz", FREKANSLAR[metalSel]);
+static int frLastMetal = -1, frLastHz = -1, frLastBar = -1;
+void drawFreq(bool full) {
+  if (full) { tft.fillRect(0, 22, 320, 148, ST77XX_BLACK); frLastMetal = -1; frLastHz = -1; frLastBar = -1; }
+  if (metalSel != frLastMetal) {
+    frLastMetal = metalSel; frLastHz = -1; frLastBar = -1;
+    tft.fillRect(0, 26, 320, 28, ST77XX_BLACK);
+    tft.setTextSize(3); tft.setTextColor(ST77XX_YELLOW);
+    tft.setCursor(10, 30); tft.print(METALLER[metalSel]);
+    tft.setTextSize(3); tft.setTextColor(ST77XX_CYAN);
+    tft.setCursor(180, 80); tft.print("Hz");
+    tft.fillRect(0, 122, 320, 22, ST77XX_BLACK);
+    tft.setTextSize(2); tft.setTextColor(0x7BEF);
+    tft.setCursor(10, 126); tft.printf("Hedef: %d Hz", FREKANSLAR[metalSel]);
+    tft.drawRect(10, 150, 300, 14, ST77XX_WHITE);
+  }
+  int hz = (int)freqHz;
+  if (hz != frLastHz) {
+    frLastHz = hz;
+    tft.setTextSize(5); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+    tft.setCursor(10, 66); tft.printf("%-5d", hz);
+  }
+  float ratio = (float)hz / FREKANSLAR[metalSel];
+  int w = constrain((int)(ratio / 1.2 * 296), 0, 296);
+  w = (w / 4) * 4;
+  if (w != frLastBar) {
+    frLastBar = w;
+    bool yakin = fabs(ratio - 1.0) < 0.05;
+    tft.fillRect(12, 152, w, 10, yakin ? ST77XX_GREEN : ST77XX_YELLOW);
+    tft.fillRect(12 + w, 152, 296 - w, 10, ST77XX_BLACK);
+    tft.drawFastVLine(12 + 247, 151, 12, ST77XX_WHITE);   // hedef isareti
+  }
 }
 
 void drawMenu() {
@@ -219,10 +245,12 @@ void drawMenu() {
   }
 }
 
+static int lastBatDrawn = -1;
 void redraw() {
-  if (screen == MENU) { drawMenu(); return; }
+  if (screen == MENU) { drawMenu(); lastBatDrawn = batPct; return; }
   drawHeader(screen == IONIC ? "IYONIK" : "FREKANS");
-  if (screen == IONIC) drawIonic(); else drawFreq();
+  lastBatDrawn = batPct;
+  if (screen == IONIC) drawIonic(true); else drawFreq(true);
 }
 
 // ---------- Buzzer (iyonik) ----------
@@ -239,30 +267,47 @@ void ionicBeep() {
 }
 
 // ---------- Encoder ve dugme ----------
-uint32_t swDownAt = 0;
-bool swWasDown = false;
+uint32_t swDownAt = 0, swChangeAt = 0;
+bool swRaw = false, swState = false, swLongDone = true;
+int encAcc = 0;
+const int ENC_ADIM = 4;     // bir tiklamada gelen kenar sayisi (cok hassas/yavas gelirse 2 yap)
 void handleInput() {
   noInterrupts();
   int d = encDelta; encDelta = 0;
   interrupts();
-  if (d != 0) {
-    if (screen == MENU) menuSel = (menuSel + (d > 0 ? 1 : -1) + 2) % 2;
-    else if (screen == FREKANS) metalSel = (metalSel + (d > 0 ? 1 : -1) + N_METAL) % N_METAL;
-    redraw();
+  encAcc += d;
+  int adim = 0;
+  while (encAcc >= ENC_ADIM)  { adim++; encAcc -= ENC_ADIM; }
+  while (encAcc <= -ENC_ADIM) { adim--; encAcc += ENC_ADIM; }
+  if (adim != 0) {
+    int yon = adim > 0 ? 1 : -1;
+    if (screen == MENU) menuSel = (menuSel + yon + 2) % 2;
+    else if (screen == FREKANS) metalSel = (metalSel + yon + N_METAL) % N_METAL;
+    if (screen == MENU) redraw(); else if (screen == FREKANS) drawFreq(false);
   }
-  bool down = digitalRead(PIN_ENC_SW) == LOW;
-  if (down && !swWasDown) swDownAt = millis();
-  if (!down && swWasDown) {
-    uint32_t held = millis() - swDownAt;
-    if (screen == MENU) {
-      screen = (menuSel == 0) ? FREKANS : IONIC;
-      if (screen == FREKANS) pcntStart(); else pcntStop();
-    } else if (held > 800) {
-      screen = MENU; pcntStop();
+  // Buton: basinca hemen calisir (25 ms titresim filtresi); uzun basinca (0.8 sn) menuye doner
+  uint32_t now = millis();
+  bool raw = digitalRead(PIN_ENC_SW) == LOW;
+  if (raw != swRaw) { swRaw = raw; swChangeAt = now; }
+  if (now - swChangeAt > 25 && swState != swRaw) {
+    swState = swRaw;
+    if (swState) {
+      swDownAt = now;
+      if (screen == MENU) {
+        screen = (menuSel == 0) ? FREKANS : IONIC;
+        if (screen == FREKANS) pcntStart(); else pcntStop();
+        swLongDone = true;           // ayni basis menuye geri donmesin
+        redraw();
+      } else {
+        swLongDone = false;
+      }
     }
+  }
+  if (swState && !swLongDone && screen != MENU && now - swDownAt > 800) {
+    swLongDone = true;
+    screen = MENU; pcntStop(); noTone(PIN_BUZZER);
     redraw();
   }
-  swWasDown = down;
 }
 
 // ---------- Web (telefon) ----------
@@ -2614,6 +2659,7 @@ void acilisLogosu() {
   tft.fillRect(71, 159, 178, 6, 0x07FF);
   delay(400);
   pinMode(PIN_BUZZER, OUTPUT); digitalWrite(PIN_BUZZER, LOW);
+  delete logoTuval; logoTuval = nullptr;   // RAM'i geri ver
 }
 
 // ---------- Kurulum ----------
@@ -2663,9 +2709,10 @@ void loop() {
   handleInput();
   readSensors();
   sampleFreq();
-  if (millis() - lastSample > 150) {
+  if (millis() - lastSample > 100) {
     lastSample = millis();
-    if (screen == IONIC) { drawIonic(); ionicBeep(); }
-    else if (screen == FREKANS) { drawFreq(); }
+    if (screen == IONIC) { drawIonic(false); ionicBeep(); }
+    else if (screen == FREKANS) { drawFreq(false); }
+    if (screen != MENU && batPct != lastBatDrawn) { lastBatDrawn = batPct; drawHeader(screen == IONIC ? "IYONIK" : "FREKANS"); }
   }
 }
