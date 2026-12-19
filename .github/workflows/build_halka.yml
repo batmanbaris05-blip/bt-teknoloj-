@@ -26,7 +26,14 @@ jobs:
           arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library"
       - name: Derle (ESP32 Dev Module, Minimal SPIFFS 1.9MB OTA)
         run: |
-          arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=min_spiffs" --output-dir build firmware/BT_halka_ekranli
+          set +e
+          arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=min_spiffs" --output-dir build firmware/BT_halka_ekranli > build.log 2>&1
+          RC=$?
+          set -e
+          if [ $RC -ne 0 ]; then
+            grep -E "error|Error" build.log | head -8 | while IFS= read -r l; do echo "::error title=DERLEME HATASI::${l:0:400}"; done
+            exit 1
+          fi
           V=$(grep -oP '#define FW_VERSION "\K[^"]+' firmware/BT_halka_ekranli/BT_halka_ekranli.ino | head -1)
           cp build/BT_halka_ekranli.ino.bin "BT_halka_ekranli_${V}_guncelleme.bin"
           cp build/BT_halka_ekranli.ino.merged.bin "BT_halka_ekranli_${V}_tam_yukleme.bin"
