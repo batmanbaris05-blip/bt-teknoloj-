@@ -16,7 +16,7 @@
 #include <Preferences.h>
 
 // Her guncellemede bu surum numarasini artir (ornek: v2, v3).
-#define FW_VERSION "v6"
+#define FW_VERSION "v7"
 
 // ---------- Pinler ----------
 #define PIN_TFT_CS   15
@@ -273,12 +273,12 @@ void drawFreq(bool full) {
   if (full) { tft.fillRect(0, 22, 320, 148, ST77XX_BLACK); frLastMetal = -1; frLastHz = -1; frLastBar = -1; }
   if (metalSel != frLastMetal) {
     frLastMetal = metalSel; frLastHz = -1; frLastBar = -1;
-    tft.fillRect(0, 26, 320, 28, ST77XX_BLACK);
+    tft.fillRect(0, 26, 200, 28, ST77XX_BLACK);
     tft.setTextSize(3); tft.setTextColor(ST77XX_YELLOW);
     tft.setCursor(10, 30); tft.print(METALLER[metalSel]);
-    tft.setTextSize(3); tft.setTextColor(ST77XX_CYAN);
-    tft.setCursor(180, 80); tft.print("Hz");
-    tft.fillRect(0, 122, 320, 22, ST77XX_BLACK);
+    tft.setTextSize(2); tft.setTextColor(ST77XX_CYAN);
+    tft.setCursor(136, 82); tft.print("Hz");
+    tft.fillRect(0, 122, 200, 22, ST77XX_BLACK);
     tft.setTextSize(2); tft.setTextColor(0x7BEF);
     tft.setCursor(10, 126); tft.printf("Hedef: %d Hz", FREKANSLAR[metalSel]);
     tft.drawRect(10, 150, 300, 14, ST77XX_WHITE);
@@ -286,8 +286,8 @@ void drawFreq(bool full) {
   int hz = (int)freqHz;
   if (hz != frLastHz) {
     frLastHz = hz;
-    tft.setTextSize(5); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-    tft.setCursor(10, 66); tft.printf("%-5d", hz);
+    tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+    tft.setCursor(10, 70); tft.printf("%-5d", hz);
   }
   float ratio = (float)hz / FREKANSLAR[metalSel];
   int w = constrain((int)(ratio / 1.2 * 296), 0, 296);
@@ -326,43 +326,37 @@ void drawManuel() {
       tft.setCursor(10, 150); tft.print("Aralik: 100 - 9999 Hz");
     }
   } else {
-    tft.setTextSize(2); tft.setTextColor(ST77XX_GREEN);
-    tft.setCursor(10, 34); tft.print("YAYIN AKTIF");
-    tft.setTextSize(5); tft.setTextColor(ST77XX_WHITE);
-    tft.setCursor(10, 64); tft.printf("%d", manHz);
-    tft.setTextSize(3); tft.setTextColor(ST77XX_CYAN);
-    tft.setCursor(180, 76); tft.print("Hz");
+    tft.setTextSize(1); tft.setTextColor(ST77XX_GREEN);
+    tft.setCursor(10, 32); tft.print("YAYIN AKTIF");
+    tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE);
+    tft.setCursor(10, 56); tft.printf("%d", manHz);
+    tft.setTextSize(2); tft.setTextColor(ST77XX_CYAN);
+    tft.setCursor(112, 70); tft.print("Hz");
     tft.setTextSize(1); tft.setTextColor(0x7BEF);
     tft.setCursor(10, 122); tft.printf("Cikis: GPIO %d", PIN_FREQ_OUT);
-    tft.setCursor(10, 136); tft.print("Bas: yeni sayi girisi");
-    tft.setCursor(10, 148); tft.print("Uzun bas: menu (yayin durur)");
+    tft.setCursor(10, 134); tft.print("Bas: yeni sayi girisi");
+    tft.setCursor(10, 146); tft.print("Uzun bas: menu (yayin durur)");
   }
 }
 
-bool ayarEdit = false;
+int ayarStep = 0;                         // 0 = SES, 1 = PARLAKLIK
 void drawAyar() {
   tft.fillRect(0, 22, 320, 148, ST77XX_BLACK);
-  const char *lab[3] = {"SES", "PARLAK", "GERI"};
-  for (int i = 0; i < 3; i++) {
-    int y = 30 + i * 40;
-    bool sec = (i == ayarSel);
-    tft.fillRoundRect(20, y, 280, 34, 8, sec ? (ayarEdit ? 0x7BE0 : ST77XX_BLUE) : COL_GRAY);
-    tft.setTextSize(2); tft.setTextColor(sec && ayarEdit ? ST77XX_BLACK : ST77XX_WHITE);
-    tft.setCursor(34, y + 10); tft.print(lab[i]);
-    int n = (i == 0) ? 10 : (i == 1 ? 5 : 0);
-    int val = (i == 0) ? vol : bright;
-    if (n > 0) {
-      int sw = (n == 10) ? 14 : 28;               // parca genisligi
-      int x0 = 300 - 14 - n * (sw + 2);
-      for (int k = 0; k < n; k++) {
-        bool dolu = (k < val);
-        tft.fillRect(x0 + k * (sw + 2), y + 8, sw, 18, dolu ? (sec && ayarEdit ? ST77XX_BLACK : ST77XX_GREEN) : (sec ? 0x4208 : 0x39E7));
-      }
-    }
-  }
+  bool ses = (ayarStep == 0);
+  int val = ses ? vol : bright;
+  int n = ses ? 10 : 5;
+  tft.setTextSize(3); tft.setTextColor(ST77XX_YELLOW);
+  tft.setCursor(14, 32); tft.print(ses ? "SES" : "PARLAKLIK");
+  char b[12]; snprintf(b, sizeof(b), "%d/%d", val, n);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setCursor(300 - (int)strlen(b) * 18, 32); tft.print(b);
+  int sw = ses ? 24 : 50, gap = ses ? 4 : 6;
+  int x0 = (320 - (n * sw + (n - 1) * gap)) / 2;
+  for (int k = 0; k < n; k++)
+    tft.fillRect(x0 + k * (sw + gap), 80, sw, 40, k < val ? (ses ? ST77XX_GREEN : ST77XX_YELLOW) : 0x39E7);
   tft.setTextSize(1); tft.setTextColor(0x7BEF);
-  tft.setCursor(20, 156);
-  tft.print(ayarEdit ? "Cevir: degistir     Bas: tamam" : "Cevir: sec     Bas: duzenle     Uzun bas: menu");
+  tft.setCursor(14, 134); tft.printf("Adim %d/2", ayarStep + 1);
+  tft.setCursor(14, 148); tft.print("Cevir: degistir   Bas: ileri   Uzun bas: menu");
 }
 
 const char *MENU_ITEMS[4] = {"FREKANS", "IYONIK", "MANUEL", "AYARLAR"};
@@ -377,10 +371,9 @@ void drawMenu() {
   }
 }
 
-static GFXcanvas16 sonarCv(22, 22);
+static GFXcanvas16 sonarCv(108, 108);
 int sonarFaz = 0;
 uint32_t sonarLast = 0;
-void drawSonar();   // asagida
 const char *screenTitle() {
   switch (screen) {
     case IONIC: return "IYONIK";
@@ -391,28 +384,42 @@ const char *screenTitle() {
   }
 }
 
-void drawSonar() {                       // baslik yaninda donen sonar (halka + tarama cizgisi)
-  if (screen == MENU) return;
-  int cx = 40 + (int)strlen(screenTitle()) * 6 + 16;
-  float ang = (millis() % 2000) / 2000.0f * 2 * M_PI - M_PI / 2;
+bool sonarVar() { return screen == FREKANS || (screen == MANUEL && manRun); }
+void drawSonar() {                       // sag tarafta buyuk sonar: izgara + donen tarama izi + yanip sonen noktalar
+  const int C = 54, R = 52;
+  float ang = (millis() % 2000) / 2000.0f * 2 * M_PI;
   sonarCv.fillScreen(0);
-  sonarCv.drawCircle(11, 11, 9, ST77XX_CYAN);
-  sonarCv.drawCircle(11, 11, 4, 0x0410);
-  const uint16_t iz[3] = {ST77XX_CYAN, 0x0451, 0x0208};
-  for (int k = 2; k >= 0; k--) {
-    float a2 = ang - 0.30f * k;
-    sonarCv.drawLine(11, 11, 11 + (int)(cosf(a2) * 8.5f), 11 + (int)(sinf(a2) * 8.5f), iz[k]);
+  sonarCv.drawFastHLine(2, C, 2 * R, 0x0208);
+  sonarCv.drawFastVLine(C, 2, 2 * R, 0x0208);
+  sonarCv.drawCircle(C, C, R / 3, 0x0208);
+  sonarCv.drawCircle(C, C, R * 2 / 3, 0x0410);
+  const int N = 26;
+  for (int k = N - 1; k >= 0; k--) {     // eskiden yeniye: iz soluktan parlaga
+    float a2 = ang - k * 0.028f;
+    uint8_t g = 255 * (N - k) / N;
+    sonarCv.drawLine(C, C, C + (int)(cosf(a2) * (R - 1)), C + (int)(sinf(a2) * (R - 1)), tft.color565(0, g * 3 / 4, g));
   }
-  sonarCv.fillCircle(11, 11, 1, ST77XX_CYAN);
-  tft.drawRGBBitmap(cx - 11, 0, sonarCv.getBuffer(), 22, 22);
+  static const float BA[4] = {0.9f, 2.4f, 3.9f, 5.2f};     // sabit noktalar (aci, yaricap orani)
+  static const float BR[4] = {0.55f, 0.80f, 0.35f, 0.70f};
+  for (int i = 0; i < 4; i++) {
+    float d = ang - BA[i];
+    while (d < 0) d += 2 * M_PI;
+    if (d < 2.2f) {
+      uint8_t g = 255 * (1 - d / 2.2f);
+      sonarCv.fillCircle(C + (int)(cosf(BA[i]) * BR[i] * R), C + (int)(sinf(BA[i]) * BR[i] * R), 2, tft.color565(0, g, g / 3));
+    }
+  }
+  sonarCv.drawCircle(C, C, R, ST77XX_CYAN);
+  sonarCv.fillCircle(C, C, 2, ST77XX_CYAN);
+  tft.drawRGBBitmap(200, 36, sonarCv.getBuffer(), 108, 108);
 }
-void sonarTik() {                        // ~60 ms'de bir: simgeyi cevir, turda bir hafif "dit"
-  if (screen == MENU) return;
+void sonarTik() {                        // ~60 ms'de bir: sonari cevir, turda bir hafif "dit"
+  if (!sonarVar()) return;
   drawSonar();
   int faz = millis() / 2000;
   if (faz != sonarFaz) {
     sonarFaz = faz;
-    if (screen == FREKANS || (screen == MANUEL && manRun)) buzTone(2400, 14, 35);
+    buzTone(2400, 14, 35);
   }
 }
 
@@ -420,12 +427,12 @@ static int lastBatDrawn = -1;
 void redraw() {
   if (screen == MENU) { drawMenu(); lastBatDrawn = batPct; return; }
   drawHeader(screenTitle());
-  drawSonar();
   lastBatDrawn = batPct;
   if (screen == IONIC) drawIonic(true);
   else if (screen == FREKANS) drawFreq(true);
   else if (screen == MANUEL) drawManuel();
   else drawAyar();
+  if (sonarVar()) drawSonar();
 }
 
 // ---------- Buzzer (iyonik) ----------
@@ -451,7 +458,7 @@ const int ENC_ADIM = 4;     // bir tiklamada gelen kenar sayisi (cok hassas/yava
 void leaveToMenu() {
   pcntStop();
   buzOff();
-  ayarEdit = false;
+  if (screen == AYAR) saveSettings();
   if (manRun) { noTone(PIN_FREQ_OUT); manRun = false; }
   screen = MENU;
   redraw();
@@ -469,9 +476,9 @@ void shortPress() {                       // menu disindaki ekranlarda kisa basi
     }
     drawManuel();
   } else if (screen == AYAR) {
-    if (ayarSel == 2) { leaveToMenu(); return; }
-    ayarEdit = !ayarEdit;
-    if (!ayarEdit) saveSettings();
+    ayarStep++;
+    if (ayarStep >= 2) { leaveToMenu(); return; }     // son adimdan sonra menuye cik
+    bip(1500, 50);
     drawAyar();
   }
 }
@@ -490,12 +497,8 @@ void handleInput() {
     else if (screen == FREKANS) { metalSel = (metalSel + yon + N_METAL) % N_METAL; drawFreq(false); }
     else if (screen == MANUEL && !manRun) { manDig[manIdx] = (manDig[manIdx] + yon + 10) % 10; drawManuel(); }
     else if (screen == AYAR) {
-      if (ayarEdit) {
-        if (ayarSel == 0) { vol = constrain(vol + yon, 0, 10); buzTone(1500, 90); }
-        else { bright = constrain(bright + yon, 1, 5); blSet(bright); }
-      } else {
-        ayarSel = (ayarSel + yon + 3) % 3;
-      }
+      if (ayarStep == 0) { vol = constrain(vol + yon, 0, 10); buzTone(1500, 120); }
+      else { bright = constrain(bright + yon, 1, 5); blSet(bright); }
       drawAyar();
     }
   }
@@ -511,7 +514,7 @@ void handleInput() {
         screen = menuSel == 0 ? FREKANS : menuSel == 1 ? IONIC : menuSel == 2 ? MANUEL : AYAR;
         if (screen == FREKANS) pcntStart(); else pcntStop();
         if (screen == MANUEL) { manIdx = 0; manRun = false; }
-        if (screen == AYAR) ayarSel = 0;
+        if (screen == AYAR) ayarStep = 0;
         swLongDone = true;                            // ayni basis tekrar islem yapmasin
         redraw();
       } else {
