@@ -1,0 +1,42 @@
+name: Halka Ekranli Firmware (.bin) - klasik ESP32
+
+on:
+  push:
+    paths:
+      - 'firmware/BT_halka_ekranli/**'
+      - '.github/workflows/build_halka.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2.0.0
+      - name: ESP32 cekirdegi + kutuphaneler
+        run: |
+          arduino-cli config init
+          arduino-cli config set network.connection_timeout 600s
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library"
+      - name: Derle (ESP32 Dev Module, Minimal SPIFFS 1.9MB OTA)
+        run: |
+          arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=min_spiffs" --output-dir build firmware/BT_halka_ekranli
+          V=$(grep -oP '#define FW_VERSION "\K[^"]+' firmware/BT_halka_ekranli/BT_halka_ekranli.ino | head -1)
+          cp build/BT_halka_ekranli.ino.bin "BT_halka_ekranli_${V}_guncelleme.bin"
+          cp build/BT_halka_ekranli.ino.merged.bin "BT_halka_ekranli_${V}_tam_yukleme.bin"
+          ls -la *.bin
+      - name: Release
+        uses: softprops/action-gh-release@v2.0.8
+        with:
+          tag_name: halka
+          name: "BT halka ekranli firmware (son)"
+          body: "guncelleme.bin = 192.168.4.1/update ile kablosuz. tam_yukleme.bin = Chrome web flasher ile ilk yukleme (adres 0x0)."
+          files: |
+            BT_halka_ekranli_*_guncelleme.bin
+            BT_halka_ekranli_*_tam_yukleme.bin
